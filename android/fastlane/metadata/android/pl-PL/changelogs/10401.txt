@@ -1,0 +1,3 @@
+- Zapisz mecz bez powołań i wybierz je przed pierwszym setem.
+- Dodaj nową halę prosto z formularza meczu i treningu.
+- Poprawka: dodawanie nowej hali mogło wyglądać, jakby nic nie robiło.

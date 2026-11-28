@@ -1,0 +1,3 @@
+- Save a match without its call-ups and choose them before the first set.
+- Add a new gym right from the match and training forms.
+- Fixed: creating a new gym could seem to do nothing.

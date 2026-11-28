@@ -1,0 +1,3 @@
+- Salva una partita senza convocazioni e sceglile prima del primo set.
+- Aggiungi una nuova palestra dai form di partita e allenamento.
+- Corretto: la creazione di una palestra poteva sembrare non fare nulla.

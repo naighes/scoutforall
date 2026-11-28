@@ -1,0 +1,3 @@
+- Salve uma partida sem relacionados e escolha-os antes do primeiro set.
+- Adicione um novo ginásio direto nos formulários de partida e treino.
+- Corrigido: criar um ginásio podia parecer não fazer nada.
