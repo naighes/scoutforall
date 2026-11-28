@@ -1,5 +1,5 @@
 // the languages of the site: english is the home page, the others live
-// under their code (/scoutforall/<code>/), each with its own data folder
+// under their code (/<code>/), each with its own data folder
 export const languages = [
   { code: 'en', label: 'English', hreflang: 'en', locale: 'en_US' },
   { code: 'it', label: 'Italiano', hreflang: 'it', locale: 'it_IT' },
@@ -13,7 +13,7 @@ export const language = (code) =>
 
 // the address of the home page in a language
 export const homeUrl = (code) =>
-  `https://naighes.github.io/scoutforall/${code === 'en' ? '' : code + '/'}`;
+  `https://scout4all.com/${code === 'en' ? '' : code + '/'}`;
 
 const data = import.meta.glob('../data/*/*.json', { eager: true, import: 'default' });
 

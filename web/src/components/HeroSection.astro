@@ -7,7 +7,7 @@ import AppWindow from './AppWindow.astro'
 const { home, lang } = Astro.props
 const release = await latestRelease()
 // recorded in each language of the site
-const base = `/scoutforall/media/${lang}`
+const base = `/media/${lang}`
 ---
 
 <section class="relative isolate overflow-hidden">
@@ -30,7 +30,7 @@ const base = `/scoutforall/media/${lang}`
         { release && <span class="font-mono text-sm font-normal opacity-70">v{ release.version }</span> }
       </a>
       <a href="https://github.com/naighes/scoutforall" class="bs-btn">
-        <img src="/scoutforall/content-images/github-mark-white.svg" alt="" class="h-5 w-5" height="20" width="20" />
+        <img src="/content-images/github-mark-white.svg" alt="" class="h-5 w-5" height="20" width="20" />
         { home.cta_github }
       </a>
     </div>

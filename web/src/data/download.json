@@ -1,14 +1,14 @@
 [
   {
     "id": "windows",
-    "image": "/scoutforall/content-images/windows.svg",
+    "image": "/content-images/windows.svg",
     "files": [
       { "id": "default", "asset": "scout4all-x86_64-pc-windows-gnu.exe" }
     ]
   },
   {
     "id": "macos",
-    "image": "/scoutforall/content-images/macos.svg",
+    "image": "/content-images/macos.svg",
     "files": [
       {
         "id": "default",
@@ -19,7 +19,7 @@
   },
   {
     "id": "linux",
-    "image": "/scoutforall/content-images/linux.svg",
+    "image": "/content-images/linux.svg",
     "files": [
       { "id": "x86_64", "asset": "scout4all-x86_64-unknown-linux-gnu.tar.gz" },
       { "id": "aarch64", "asset": "scout4all-aarch64-unknown-linux-gnu.tar.gz" }

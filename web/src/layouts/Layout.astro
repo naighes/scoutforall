@@ -31,9 +31,9 @@ const { title, description, url } = Astro.props
 
     <title>{ title ?? global_settings.title }</title>
 
-    <link rel="icon" type="image/svg+xml" href="/scoutforall/favicon.svg" />
-    <link rel="apple-touch-icon" href="/scoutforall/apple-touch-icon.png" />
-    <link rel="manifest" href="/scoutforall/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
 
     <meta name="description" content={ description ?? global_settings.description } />
     <meta name="theme-color" content={ global_settings.theme_color } />
@@ -42,7 +42,7 @@ const { title, description, url } = Astro.props
     <meta property="og:description" content={ description ?? global_settings.description } />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={ url ?? homeUrl(lang) } />
-    <meta property="og:image" content="https://naighes.github.io/scoutforall/1200x630.jpg" />
+    <meta property="og:image" content="https://scout4all.com/1200x630.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:type" content="image/jpeg" />
@@ -51,7 +51,7 @@ const { title, description, url } = Astro.props
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={ title ?? global_settings.title } />
     <meta name="twitter:description" content={ description ?? global_settings.description } />
-    <meta name="twitter:image" content="https://naighes.github.io/scoutforall/1200x630.jpg" />
+    <meta name="twitter:image" content="https://scout4all.com/1200x630.jpg" />
     <meta name="google-site-verification" content="bKdeAtfwmVXhzaUofyWon1aIpsOL0egnqXIeN8dfS7k" />
 
     <Font cssVariable="--font-inter" preload />
@@ -69,14 +69,14 @@ const { title, description, url } = Astro.props
       <link
         rel="alternate"
         hreflang="x-default"
-        href="https://naighes.github.io/scoutforall/"
+        href="https://scout4all.com/"
       />
     }
     <link
       rel="canonical"
       href={ url ?? homeUrl(lang) }
     />
-    <link rel="sitemap" href="/scoutforall/sitemap-index.xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
 
     <script data-goatcounter="https://scout4all.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 
@@ -88,10 +88,10 @@ const { title, description, url } = Astro.props
           "applicationCategory": "SportsApplication",
           "operatingSystem": "Windows, macOS, Linux",
           "softwareVersion": release?.version,
-          "url": "https://naighes.github.io/scoutforall/",
+          "url": "https://scout4all.com/",
           "inLanguage": language(lang).hreflang,
           "description": description ?? global_settings.description,
-          "image": "https://naighes.github.io/scoutforall/1200x630.jpg",
+          "image": "https://scout4all.com/1200x630.jpg",
           "offers": {
             "@type": "Offer",
             "price": "0",
@@ -104,7 +104,7 @@ const { title, description, url } = Astro.props
           "publisher": {
             "@type": "Organization",
             "name": "scout4all project",
-            "url": "https://naighes.github.io/scoutforall/"
+            "url": "https://scout4all.com/"
           }
         })
       } />
@@ -119,8 +119,8 @@ const { title, description, url } = Astro.props
         } catch (e) {}
         var browser = (navigator.language || navigator.userLanguage || '').slice(0, 2);
         var lang = picked || browser;
-        if (location.pathname === '/scoutforall/' && !location.search && !location.hash && codes.indexOf(lang) !== -1) {
-          window.location.replace('/scoutforall/' + lang + '/');
+        if (location.pathname === '/' && !location.search && !location.hash && codes.indexOf(lang) !== -1) {
+          window.location.replace('/' + lang + '/');
         }
       })();
     </script>

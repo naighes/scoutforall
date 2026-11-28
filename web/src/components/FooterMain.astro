@@ -23,11 +23,11 @@ const copyright =
     <!-- Links -->
     <nav class="flex flex-wrap gap-x-6 gap-y-2 [&_a]:hover:text-white [&_a]:transition-colors">
       { settings.nav.map( item =>
-        <a href={ `/scoutforall/${currentLang}/${item.link}` }>{ item.title }</a>
+        <a href={ `/${currentLang}/${item.link}` }>{ item.title }</a>
       )}
       <a href={ settings.github_url }>GitHub</a>
       <a href="https://github.com/naighes/scoutforall/blob/master/LICENSE">{ settings.labels.license }</a>
-      <a href="/scoutforall/privacy/">{ settings.labels.privacy }</a>
+      <a href="/privacy/">{ settings.labels.privacy }</a>
     </nav>
 
   </div>

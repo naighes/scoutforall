@@ -3,9 +3,9 @@ import tailwindcss from '@tailwindcss/vite'
 import sitemap from '@astrojs/sitemap'
 
 export default defineConfig({
-  base: '/scoutforall/',
+  base: '/',
   trailingSlash: 'always',
-  site: 'https://naighes.github.io/scoutforall/',
+  site: 'https://scout4all.com/',
   integrations: [sitemap()],
   vite: {
     plugins: [tailwindcss()]

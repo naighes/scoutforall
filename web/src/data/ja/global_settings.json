@@ -1,9 +1,9 @@
 {
   "title": "scout4all | バレーボールのスカウティングと統計",
   "description": "無料・オープンソースのバレーボール用スカウティング デスクトップアプリ。キーボード向けに設計された素早いイベント記録と、試合中・試合後の統計と分析。Windows、macOS、Linux 対応。",
-  "base_url": "https://naighes.github.io/scoutforall/",
+  "base_url": "https://scout4all.com/",
   "github_url": "https://github.com/naighes/scoutforall",
-  "github_image": "/scoutforall/content-images/github-mark-white.svg",
+  "github_image": "/content-images/github-mark-white.svg",
   "theme_color": "#18181b",
   "nav": [
     {

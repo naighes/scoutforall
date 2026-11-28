@@ -1,9 +1,9 @@
 {
   "title": "scout4all | scouting e statistiche per la pallavolo",
   "description": "Un'app desktop libera e open source per lo scouting della pallavolo: registrazione rapida degli eventi, pensata per la tastiera, con statistiche e analisi durante e dopo la partita. Per Windows, macOS e Linux.",
-  "base_url": "https://naighes.github.io/scoutforall/",
+  "base_url": "https://scout4all.com/",
   "github_url": "https://github.com/naighes/scoutforall",
-  "github_image": "/scoutforall/content-images/github-mark-white.svg",
+  "github_image": "/content-images/github-mark-white.svg",
   "theme_color": "#18181b",
   "nav": [
     {
