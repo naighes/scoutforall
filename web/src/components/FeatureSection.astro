@@ -64,10 +64,13 @@ const phones = {
           </AppWindow>
           { phones[item.id] && (
             // on the outer side of the window, inside the page: it hangs
-            // below the window, never out of the sides
+            // below the window, never out of the sides. Leaning on the
+            // window a little; straight under the pointer, to be read, and
+            // for whoever asked for no motion.
             <PhoneFrame class:list={[
               'absolute bottom-0 w-[32%] lg:w-[28%]',
-              i % 2 === 1 ? 'left-[3%]' : 'right-[3%]',
+              'transition-transform duration-300 ease-out hover:rotate-0 motion-reduce:rotate-0 motion-reduce:transition-none',
+              i % 2 === 1 ? 'left-[3%] rotate-3' : 'right-[3%] -rotate-3',
             ]}>
               <Image
                 src={ screen(phones[item.id]) }
