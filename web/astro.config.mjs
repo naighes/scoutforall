@@ -6,7 +6,8 @@ export default defineConfig({
   base: '/',
   trailingSlash: 'always',
   site: 'https://scout4all.com/',
-  integrations: [sitemap()],
+  // /en/ is the home page under a second address: its canonical is /
+  integrations: [sitemap({ filter: (page) => page !== 'https://scout4all.com/en/' })],
   vite: {
     plugins: [tailwindcss()]
   },

@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 
 private const val REPOSITORY = "https://github.com/naighes/scoutforall"
 // the privacy policy, also the one on Google Play: the text of DATA-PRIVACY
-private const val PRIVACY = "https://naighes.github.io/scoutforall/privacy/"
+private const val PRIVACY = "https://scout4all.com/privacy/"
 // the e-mail address that opens an issue on Linear, the tracker of the project
 private const val REPORTS = "scout4all-0fd59357fbe3@intake.linear.app"
 

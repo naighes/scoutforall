@@ -33,7 +33,7 @@ use {
 
 const REPOSITORY: &str = "https://github.com/naighes/scoutforall";
 /// the privacy policy, the text of DATA-PRIVACY
-const PRIVACY: &str = "https://naighes.github.io/scoutforall/privacy/";
+const PRIVACY: &str = "https://scout4all.com/privacy/";
 /// the e-mail address that opens an issue on Linear, as the app's
 const REPORTS: &str = "scout4all-0fd59357fbe3@intake.linear.app";
 

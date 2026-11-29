@@ -24,7 +24,7 @@
     v(-3pt)
     grid(
       columns: (1fr, auto),
-      [#labels.created_with #strong[scout4all] · naighes.github.io/scoutforall],
+      [#labels.created_with #strong[scout4all] · scout4all.com],
       counter(page).display("1 / 1", both: true),
     )
   },

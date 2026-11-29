@@ -8,7 +8,7 @@ distribution, zones and trends over the season.
 
 It runs on **Windows, macOS and Linux**; an **Android** app is in testing.
 
-🌐 [Website and downloads](https://naighes.github.io/scoutforall/)
+🌐 [Website and downloads](https://scout4all.com/)
 
 ![Scouting a rally: the attack being evaluated, with the zone grid](web/src/assets/screens/en/scouting-attack.webp)
 
@@ -34,7 +34,7 @@ It runs on **Windows, macOS and Linux**; an **Android** app is in testing.
 
 ## download
 
-Get the latest version for your system from the [website](https://naighes.github.io/scoutforall/#download) or from the [releases](https://github.com/naighes/scoutforall/releases/latest).  
+Get the latest version for your system from the [website](https://scout4all.com/#download) or from the [releases](https://github.com/naighes/scoutforall/releases/latest).  
 Coming from the old terminal version? Nothing to do: at its next start it offers to update and installs the desktop app in its place, with all your teams and matches.
 
 ## data folder
@@ -60,7 +60,7 @@ The repository:
 | `keys/` | the keys of the scouting, shared by the apps with a keyboard |
 | `mobile/` | the bindings of the core for the native apps, generated with [UniFFI](https://mozilla.github.io/uniffi-rs/) |
 | `android/` | the Android app, in Jetpack Compose: see [android/README.md](android/README.md) |
-| `web/` | the [website](https://naighes.github.io/scoutforall/), built with [Astro](https://astro.build/) |
+| `web/` | the [website](https://scout4all.com/), built with [Astro](https://astro.build/) |
 | `bench/` | how long the app takes on large archives: see `scripts/bench.sh` |
 | `scripts/` | the tools of the project, below |
 

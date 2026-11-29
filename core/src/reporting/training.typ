@@ -22,7 +22,7 @@
     grid(
       columns: (1fr, auto, auto),
       column-gutter: 12pt,
-      [#labels.created_with #strong[scout4all] · naighes.github.io/scoutforall],
+      [#labels.created_with #strong[scout4all] · scout4all.com],
       sheet.printed,
       counter(page).display("1 / 1", both: true),
     )
