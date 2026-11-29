@@ -3,6 +3,7 @@
 // the app, on alternating sides
 import { Image } from 'astro:assets'
 import AppWindow from './AppWindow.astro'
+import PhoneFrame from './PhoneFrame.astro'
 import Check from '../assets/theme-images/icon-check.svg'
 
 const { features, title, lang } = Astro.props
@@ -10,9 +11,19 @@ const { features, title, lang } = Astro.props
 // the captures, taken in each language (src/assets/screens/<lang>/<name>.webp)
 const screens = import.meta.glob('../assets/screens/*/*.webp', { eager: true, import: 'default' })
 const screen = name => screens[`../assets/screens/${lang}/${name}.webp`] ?? screens[`../assets/screens/en/${name}.webp`]
+
+// the same screen of the Android app, lying over the desktop one, where the
+// phone has it (captures from scripts/generate_phone_screenshots.py)
+const phones = {
+  scouting: 'phone-evaluation',
+  statistics: 'phone-detail',
+  analysis: 'phone-analysis',
+  teams: 'phone-home',
+}
 ---
 
-<section id="features" class="bs-container bs-mt-lg">
+<!-- clip: the phones hang out of the windows, never out of the page -->
+<section id="features" class="bs-container bs-mt-lg overflow-x-clip">
 
   { title && <h2 class="sr-only">{ title }</h2> }
 
@@ -34,7 +45,12 @@ const screen = name => screens[`../assets/screens/${lang}/${name}.webp`] ?? scre
           </ul>
         </div>
 
-        <div class:list={[ 'lg:col-span-8', i % 2 === 1 && 'lg:order-1' ]}>
+        <div class:list={[
+          'lg:col-span-8 relative',
+          // room below for the phone hanging out of the window
+          phones[item.id] && 'pb-[14%] lg:pb-0',
+          i % 2 === 1 && 'lg:order-1',
+        ]}>
           <AppWindow>
             <Image
               src={ screen(item.image) }
@@ -47,6 +63,25 @@ const screen = name => screens[`../assets/screens/${lang}/${name}.webp`] ?? scre
               loading="lazy"
             />
           </AppWindow>
+          { phones[item.id] && (
+            // on the outer side of the page: right when the window is on the
+            // right, left when it is on the left
+            <PhoneFrame class:list={[
+              'absolute w-[24%] lg:w-[22%] -bottom-[2%] lg:-bottom-[10%]',
+              i % 2 === 1 ? 'left-[3%] lg:-left-[5%]' : 'right-[3%] lg:-right-[5%]',
+            ]}>
+              <Image
+                src={ screen(phones[item.id]) }
+                alt=""
+                widths={[ 240, 360, 480, 720 ]}
+                sizes="(min-width: 1024px) 14vw, 24vw"
+                format="webp"
+                quality={ 85 }
+                class="block w-full h-auto"
+                loading="lazy"
+              />
+            </PhoneFrame>
+          )}
         </div>
 
       </article>

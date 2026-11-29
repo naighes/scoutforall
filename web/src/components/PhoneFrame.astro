@@ -1,0 +1,16 @@
+---
+// a frame around a capture of the phone app: a dark bezel with rounded
+// corners and a deep shadow, so it reads as a phone lying over the window
+// of the desktop behind it. The captures have no system bars.
+const { class: className = '' } = Astro.props
+---
+
+<figure class:list={[
+  'rounded-[1.6rem] p-[5px] bg-[#0b0b0c] ring-1 ring-white/15',
+  'shadow-[0_30px_60px_-12px_rgba(0,0,0,0.85),0_0_0_1px_rgba(0,0,0,0.6)]',
+  className,
+]}>
+  <div class="overflow-hidden rounded-[1.25rem]">
+    <slot />
+  </div>
+</figure>
