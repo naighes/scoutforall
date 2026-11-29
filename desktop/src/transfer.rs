@@ -46,11 +46,13 @@ impl Export {
     }
 }
 
-/// The contacts of an archive: what it was made of, to make it again once
-/// the choice changes.
-pub struct ContactsChoice {
+/// What goes in an archive: what it was made of, to make it again once a
+/// choice changes.
+pub struct ArchiveChoice {
     pub export: Export,
-    pub included: bool,
+    pub contacts: bool,
+    /// whether it carries the matches: the archive of a team only
+    pub matches: Option<bool>,
 }
 
 /// A file made to share (an archive, a report, a video): shared with the
@@ -60,8 +62,8 @@ pub struct Sharing {
     pub heading: String,
     pub name: String,
     pub content: Content,
-    /// an archive: whether it carries the contacts of the persons
-    pub contacts: Option<ContactsChoice>,
+    /// an archive: what goes in it
+    pub archive: Option<ArchiveChoice>,
 }
 
 /// What is shared: made in memory (an archive, a report), or a file
@@ -88,6 +90,8 @@ pub enum ShareMessage {
     Save,
     /// the contacts taken in or left out
     Contacts,
+    /// the matches of a team taken in or left out
+    Matches,
     Cancel,
 }
 
@@ -97,25 +101,35 @@ impl Sharing {
             k if k == BACK_KEY => Some(ShareMessage::Cancel),
             k if k == key!(enter) && share::NATIVE => Some(ShareMessage::Share),
             k if k == key!(enter) => Some(ShareMessage::Save),
-            k if k == key!(space) && self.contacts.is_some() => Some(ShareMessage::Contacts),
+            k if k == key!(space) && self.archive.is_some() => Some(ShareMessage::Contacts),
+            k if k == key!(m) && self.matches().is_some() => Some(ShareMessage::Matches),
             k if k == key!(s) => Some(ShareMessage::Save),
             _ => None,
         }
     }
 
+    /// Whether the matches go in, where that can be chosen.
+    fn matches(&self) -> Option<bool> {
+        self.archive.as_ref().and_then(|choice| choice.matches)
+    }
+
     pub fn hints(&self, s: &Strings) -> Vec<(String, String)> {
+        let matches = self
+            .matches()
+            .map(|_| ("m".to_string(), s.include_matches.to_string()));
         let share = share::NATIVE.then(|| ("Enter".to_string(), s.share.to_string()));
         let save = match share::NATIVE {
             true => "s",
             false => "Enter / s",
         };
         let contacts = self
-            .contacts
+            .archive
             .as_ref()
             .map(|_| ("␣".to_string(), s.contacts.to_string()));
         share
             .into_iter()
             .chain([(save.to_string(), s.save_to_file.to_string())])
+            .chain(matches)
             .chain(contacts)
             .chain([("Esc".to_string(), s.cancel.to_string())])
             .collect()
@@ -129,23 +143,30 @@ impl Sharing {
             text(self.name.clone()).size(SIZE_SMALL).color(c.muted),
         ]
         .spacing(4);
-        let contacts = self.contacts.as_ref().map(|choice| {
-            let mark = match choice.included {
+        let tick = |ticked: bool, label: &'static str, message: ShareMessage| {
+            let mark = match ticked {
                 true => "■",
                 false => "□",
             };
             ui::list_row(
-                row![
-                    text(mark).size(SIZE_BODY).color(c.accent),
-                    ui::body(s.include_contacts),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
+                row![text(mark).size(SIZE_BODY).color(c.accent), ui::body(label),]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
                 false,
-                Some(ShareMessage::Contacts),
+                Some(message),
                 c,
             )
-        });
+        };
+        let matches = self
+            .matches()
+            .map(|ticked| tick(ticked, s.include_matches, ShareMessage::Matches));
+        // what the matches bring, told once they're in
+        let note = (self.matches() == Some(true))
+            .then(|| text(s.include_matches_note).size(SIZE_SMALL).color(c.muted));
+        let contacts = self
+            .archive
+            .as_ref()
+            .map(|choice| tick(choice.contacts, s.include_contacts, ShareMessage::Contacts));
         let cancel = Some((theme::icons::CLOSE, s.cancel, ShareMessage::Cancel));
         let buttons = match share::NATIVE {
             true => ui::answers_with(
@@ -168,6 +189,8 @@ impl Sharing {
             None,
             Column::new()
                 .push(heading)
+                .push(matches)
+                .push(note)
                 .push(contacts)
                 .push(buttons)
                 .spacing(18),
@@ -420,11 +443,19 @@ impl Importing {
                 name,
                 year,
                 players,
+                matches,
                 ..
             } => (
                 s.import_team_title,
                 name.clone(),
-                format!("{year} · {players} {}", s.players),
+                match matches {
+                    0 => format!("{year} · {players} {}", s.players),
+                    _ => format!(
+                        "{year} · {players} {} · {}",
+                        s.players,
+                        ui::fill(s.matches_count, &[matches.to_string()])
+                    ),
+                },
             ),
             ArchivePreview::Training {
                 name,
@@ -536,7 +567,7 @@ mod tests {
             heading: "Condividi squadra".into(),
             name: "team.zip".into(),
             content: Content::Bytes(Arc::new(vec![1, 2, 3])),
-            contacts: None,
+            archive: None,
         };
         // without a sheet of the system Enter saves
         assert_eq!(
@@ -549,9 +580,10 @@ mod tests {
         assert!(matches!(sharing.key(BACK_KEY), Some(ShareMessage::Cancel)));
         assert!(sharing.key(key!(x)).is_none());
         let archive = Sharing {
-            contacts: Some(ContactsChoice {
-                export: Export::Team("t".into()),
-                included: false,
+            archive: Some(ArchiveChoice {
+                export: Export::Match("t".into(), "m".into()),
+                contacts: false,
+                matches: None,
             }),
             ..sharing
         };
@@ -559,6 +591,17 @@ mod tests {
             archive.key(key!(space)),
             Some(ShareMessage::Contacts)
         ));
+        // the matches are chosen for a team only
+        assert!(archive.key(key!(m)).is_none());
+        let team = Sharing {
+            archive: Some(ArchiveChoice {
+                export: Export::Team("t".into()),
+                contacts: false,
+                matches: Some(false),
+            }),
+            ..archive
+        };
+        assert!(matches!(team.key(key!(m)), Some(ShareMessage::Matches)));
     }
 
     /// Saved where chosen: the bytes made, or a copy of the file.

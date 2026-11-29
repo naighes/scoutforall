@@ -750,4 +750,6 @@
     <string name="write_email">メールを書く</string>
     <string name="call">電話する</string>
     <string name="include_contacts">連絡先を含める（メール、電話番号、出生地）</string>
+    <string name="include_matches">試合を含める</string>
+    <string name="include_matches_note">アーカイブには試合と、相手チームのデータおよびそのスカウティングが含まれます。</string>
 </resources>

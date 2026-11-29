@@ -79,7 +79,8 @@ use scout4all_core::{
     },
     set_start::{self, MIN_PLAYERS_FOR_FALLBACK_LIBERO, NextSet, SetStartForm, next_set},
     settings::{
-        ActivitySearch, ArchiveContacts, Consent, HomeView, PinnedTeams, TeamDefaults, VideoSeconds,
+        ActivitySearch, ArchiveContacts, ArchiveMatches, Consent, HomeView, PinnedTeams,
+        TeamDefaults, VideoSeconds,
     },
     shapes::{
         country::CountryCode,
@@ -1232,6 +1233,8 @@ pub enum ArchivePreview {
         name: String,
         year: u16,
         players: u32,
+        /// how many of its matches
+        matches: u32,
         /// as `TeamChoice::logo`
         logo: Option<Vec<u8>>,
     },
@@ -5465,12 +5468,33 @@ impl Scout4All {
         })
     }
 
-    /// The archive of the team, its players without its matches.
+    /// Whether the archive of a team carries its matches.
+    pub fn archive_matches(&self) -> bool {
+        self.read_config()
+            .map(|config| config.archive_matches.archive_matches)
+            .unwrap_or_default()
+    }
+
+    pub fn set_archive_matches(&self, included: bool) -> Result<(), MobileError> {
+        self.update_config(|config| AppConfig {
+            archive_matches: ArchiveMatches {
+                archive_matches: included,
+            },
+            ..config
+        })
+    }
+
+    /// The archive of the team: its players, and the matches it plays (as A
+    /// or as B, with their teams) when chosen (`archive_matches`).
     pub fn export_team(&self, team_id: String) -> Result<ExportedArchive, MobileError> {
         let id = parse_id(&team_id)?;
         // a team removed or not there: not exported
         self.read_team(&team_id)?;
-        let bytes = self.export_archive(archives::Subject::Team(id))?;
+        let subject = match self.archive_matches() {
+            true => archives::Subject::TeamWithMatches(id),
+            false => archives::Subject::Team(id),
+        };
+        let bytes = self.export_archive(subject)?;
         Ok(ExportedArchive {
             file_name: format!("{id}.zip"),
             bytes,
@@ -5536,7 +5560,8 @@ impl Scout4All {
         let logo = |id: Uuid, archived: Option<Vec<u8>>| {
             self.team_logo(id.to_string()).ok().flatten().or(archived)
         };
-        let team_preview = |team: TeamEntry, archived| ArchivePreview::Team {
+        let team_preview = |team: TeamEntry, matches, archived| ArchivePreview::Team {
+            matches: count_of(matches),
             logo: logo(team.id, archived),
             players: count(&team),
             name: team.name,
@@ -5558,7 +5583,7 @@ impl Scout4All {
         };
         Ok(match legacy_archive::open(&self.db, &bytes, labels)? {
             Opened::Database(_) => match archives::preview(&bytes, &self.language)? {
-                (Preview::Team(team), archived) => team_preview(team, archived),
+                (Preview::Team(team, matches), archived) => team_preview(team, matches, archived),
                 (Preview::Match(m), archived) => match_preview(
                     &m.entry,
                     m.status.us_wins,
@@ -5576,7 +5601,7 @@ impl Scout4All {
             // up to v0.9.0 the id only in the name of the file
             Opened::LegacyTeam { team, id } => {
                 match id.or_else(|| file_name.as_deref().and_then(file_team_id)) {
-                    Some(_) => team_preview(team, None),
+                    Some(_) => team_preview(team, 0, None),
                     None => return Err(failed(labels.team_archive_without_id)),
                 }
             }
@@ -6214,6 +6239,8 @@ struct AppConfig {
     activity_search: ActivitySearch,
     #[serde(flatten)]
     archive_contacts: ArchiveContacts,
+    #[serde(flatten)]
+    archive_matches: ArchiveMatches,
     #[serde(flatten)]
     other: Map<String, Value>,
 }
@@ -11207,6 +11234,36 @@ pub(crate) mod tests {
         assert!(app(&dir, "it").archive_contacts());
     }
 
+    /// Off at first; chosen, the archive of a team brings its matches, the
+    /// preview counts them and the import adds them.
+    #[test]
+    fn the_matches_go_in_the_archive_of_the_team_once_chosen() {
+        let from_dir = tempfile::tempdir().unwrap();
+        let from = app(&from_dir, "it");
+        let (team, m) = match_with_a_set(&from);
+        let to_dir = tempfile::tempdir().unwrap();
+        let to = app(&to_dir, "it");
+        let counted = || {
+            let bytes = from.export_team(team.clone()).unwrap().bytes;
+            match to.preview_archive(bytes.clone(), None, None).unwrap() {
+                ArchivePreview::Team { matches, .. } => (matches, bytes),
+                other => panic!("expected a team: {other:?}"),
+            }
+        };
+        assert!(!from.archive_matches());
+        assert_eq!(counted().0, 0);
+        from.set_archive_matches(true).unwrap();
+        // kept across a restart
+        assert!(app(&from_dir, "it").archive_matches());
+        let (matches, bytes) = counted();
+        assert_eq!(matches, 1);
+        let imported = to.import_team(bytes, None).unwrap();
+        assert_eq!(imported.id, team);
+        let there = to.matches(team).unwrap();
+        assert_eq!(there.len(), 1);
+        assert!(matches!(&there[0], MatchListing::Match { id, .. } if *id == m));
+    }
+
     /// An app without the team shows the logo the archive carries.
     #[test]
     fn the_preview_has_the_logo_of_the_archive() {
@@ -11252,6 +11309,7 @@ pub(crate) mod tests {
                 name: "Cortona".into(),
                 year: 2026,
                 players: 7,
+                matches: 0,
                 logo: None,
             }
         );

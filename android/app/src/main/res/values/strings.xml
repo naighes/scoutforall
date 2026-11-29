@@ -758,4 +758,6 @@
     <string name="write_email">Write email</string>
     <string name="call">Call</string>
     <string name="include_contacts">Include contacts (email, phone, birth place)</string>
+    <string name="include_matches">Include matches</string>
+    <string name="include_matches_note">The archive includes the matches, with the data of the opponent teams and your scouting of them.</string>
 </resources>

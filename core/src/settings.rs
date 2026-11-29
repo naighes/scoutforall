@@ -209,6 +209,18 @@ pub struct ArchiveContacts {
     pub archive_contacts: bool,
 }
 
+/// Whether the archive of a team carries its matches too: off unless
+/// chosen. A preference of the device, as `ArchiveContacts`.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ArchiveMatches {
+    #[serde(
+        default,
+        deserialize_with = "lenient_flag",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub archive_matches: bool,
+}
+
 fn lenient_flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     Ok(Option::<serde_json::Value>::deserialize(deserializer)?
         .as_ref()

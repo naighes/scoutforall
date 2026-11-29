@@ -667,7 +667,7 @@ impl App {
                     heading,
                     name,
                     content: transfer::Content::File(path),
-                    contacts: None,
+                    archive: None,
                 });
             }
             Go::PickVideo => {
@@ -764,15 +764,17 @@ impl App {
         };
         match transfer::archive(&self.core, &export) {
             Ok((name, bytes)) => {
-                let contacts = export.is_archive().then(|| transfer::ContactsChoice {
-                    included: self.core.archive_contacts(),
+                let archive = export.is_archive().then(|| transfer::ArchiveChoice {
+                    contacts: self.core.archive_contacts(),
+                    matches: matches!(export, transfer::Export::Team(_))
+                        .then(|| self.core.archive_matches()),
                     export,
                 });
                 self.offer(transfer::Sharing {
                     heading: heading.to_string(),
                     name,
                     content: transfer::Content::Bytes(Arc::new(bytes)),
-                    contacts,
+                    archive,
                 })
             }
             Err(e) => {
@@ -786,7 +788,7 @@ impl App {
     /// has no sheet to share with, saved at once when there's nothing else
     /// to choose.
     fn offer(&mut self, sharing: transfer::Sharing) -> Task<Message> {
-        match share::NATIVE || sharing.contacts.is_some() {
+        match share::NATIVE || sharing.archive.is_some() {
             true => {
                 self.sharing = Some(sharing);
                 Task::none()
@@ -795,23 +797,30 @@ impl App {
         }
     }
 
-    /// The archive made again with the contacts taken in or left out, the
-    /// choice remembered.
-    fn choose_contacts(&mut self, sharing: transfer::Sharing) {
-        let Some(choice) = sharing.contacts else {
+    /// The archive made again with what `change` takes in or leaves out,
+    /// the choice remembered.
+    fn choose(
+        &mut self,
+        sharing: transfer::Sharing,
+        change: impl FnOnce(transfer::ArchiveChoice) -> transfer::ArchiveChoice,
+    ) {
+        let Some(choice) = sharing.archive.map(change) else {
             return;
         };
-        let included = !choice.included;
         let made = self
             .core
-            .set_archive_contacts(included)
+            .set_archive_contacts(choice.contacts)
+            .and_then(|()| match choice.matches {
+                Some(included) => self.core.set_archive_matches(included),
+                None => Ok(()),
+            })
             .and_then(|()| transfer::archive(&self.core, &choice.export));
         match made {
             Ok((name, bytes)) => {
                 self.sharing = Some(transfer::Sharing {
                     name,
                     content: transfer::Content::Bytes(Arc::new(bytes)),
-                    contacts: Some(transfer::ContactsChoice { included, ..choice }),
+                    archive: Some(choice),
                     ..sharing
                 })
             }
@@ -829,7 +838,17 @@ impl App {
             transfer::ShareMessage::Cancel => Task::none(),
             transfer::ShareMessage::Save => save(sharing),
             transfer::ShareMessage::Contacts => {
-                self.choose_contacts(sharing);
+                self.choose(sharing, |choice| transfer::ArchiveChoice {
+                    contacts: !choice.contacts,
+                    ..choice
+                });
+                Task::none()
+            }
+            transfer::ShareMessage::Matches => {
+                self.choose(sharing, |choice| transfer::ArchiveChoice {
+                    matches: choice.matches.map(|included| !included),
+                    ..choice
+                });
                 Task::none()
             }
             transfer::ShareMessage::Share => match match &sharing.content {

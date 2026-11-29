@@ -134,4 +134,18 @@ class TeamBarTest {
         rule.waitFor { core { it.archiveContacts() } }
         box.assertIsOn()
     }
+
+    /** Off at first; ticked, the menu tells what the matches bring. */
+    @Test
+    fun theMatchesGoInTheArchiveOfTheTeamOnceTickedInTheMenu() {
+        show()
+        rule.onNodeWithContentDescription(string(R.string.more_actions)).performClick()
+        val box = rule.onNodeWithText(string(R.string.include_matches))
+        box.assertIsOff()
+        rule.onAllNodesWithText(string(R.string.include_matches_note)).assertCountEquals(0)
+        box.performClick()
+        rule.waitFor { core { it.archiveMatches() } }
+        box.assertIsOn()
+        rule.onAllNodesWithText(string(R.string.include_matches_note)).assertCountEquals(1)
+    }
 }

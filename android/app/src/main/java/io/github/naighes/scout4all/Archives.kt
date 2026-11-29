@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
@@ -72,18 +73,26 @@ class Exporter(
      * by the core */
     val contacts: Boolean,
     val setContacts: (Boolean) -> Unit,
+    /** whether the archive of a team carries its matches, remembered too;
+     * null where there's nothing to choose */
+    val matches: Boolean? = null,
+    val setMatches: (Boolean) -> Unit = {},
 )
 
 /** The `Exporter` of `export`, with the dialog of what goes wrong. */
 @Composable
-fun rememberExporter(export: (Scout4All) -> ExportedArchive): Exporter {
+fun rememberExporter(ofTeam: Boolean = false, export: (Scout4All) -> ExportedArchive): Exporter {
     val context = LocalContext.current
     val app = context.applicationContext as Scout4AllApplication
     val scope = rememberCoroutineScope()
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     FailureDialog(error) { error = null }
     var contacts by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { contacts = app.core { it.archiveContacts() } }
+    var matches by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        contacts = app.core { it.archiveContacts() }
+        matches = app.core { it.archiveMatches() }
+    }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ZIP)) { uri ->
         uri?.let {
             scope.launch {
@@ -122,6 +131,16 @@ fun rememberExporter(export: (Scout4All) -> ExportedArchive): Exporter {
                 }
             }
         },
+        matches = matches.takeIf { ofTeam },
+        setMatches = { included ->
+            scope.launch {
+                context.report({ error = it }) {
+                    app.core { it.setArchiveMatches(included) }
+                    matches = included
+                    null
+                }
+            }
+        },
     )
 }
 
@@ -131,19 +150,34 @@ fun rememberExporter(export: (Scout4All) -> ExportedArchive): Exporter {
 fun ColumnScope.ExportEntries(exporter: Exporter, close: () -> Unit) {
     MenuEntry(stringResource(R.string.share), Icons.Filled.Share, close, exporter.share)
     MenuEntry(stringResource(R.string.save_to_file), painterResource(R.drawable.ic_save), close, exporter.save)
-    // ticked or not, the menu stays open to export
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.include_contacts)) },
-        leadingIcon = { Checkbox(checked = exporter.contacts, onCheckedChange = null) },
-        onClick = { exporter.setContacts(!exporter.contacts) },
-        modifier = Modifier.semantics { toggleableState = ToggleableState(exporter.contacts) },
-    )
+    exporter.matches?.let { included ->
+        TickEntry(R.string.include_matches, included, exporter.setMatches)
+        // what the matches bring, told once they're in
+        if (included) {
+            Text(
+                stringResource(R.string.include_matches_note),
+                Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    TickEntry(R.string.include_contacts, exporter.contacts, exporter.setContacts)
 }
+
+/** Ticked or not, the menu stays open to export. */
+@Composable
+private fun TickEntry(label: Int, ticked: Boolean, onTick: (Boolean) -> Unit) =
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        leadingIcon = { Checkbox(checked = ticked, onCheckedChange = null) },
+        onClick = { onTick(!ticked) },
+        modifier = Modifier.semantics { toggleableState = ToggleableState(ticked) },
+    )
 
 /** Exports from a button of the top bar: a menu to share or save. */
 @Composable
 fun ExportButton(description: String, export: (Scout4All) -> ExportedArchive) = Box {
-    val exporter = rememberExporter(export)
+    val exporter = rememberExporter(export = export)
     var open by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
         Icon(Icons.Filled.Share, contentDescription = description)
@@ -272,7 +306,13 @@ private fun ImportDialog(
                     is ArchivePreview.Team -> {
                         val players = preview.players.toInt()
                         TeamHead(preview.logo, preview.name)
-                        Text("${preview.year} · ${pluralStringResource(R.plurals.players, players, players)}")
+                        val matches = preview.matches.toInt()
+                        val counts = listOfNotNull(
+                            "${preview.year}",
+                            pluralStringResource(R.plurals.players, players, players),
+                            if (matches > 0) pluralStringResource(R.plurals.matches_count, matches, matches) else null,
+                        )
+                        Text(counts.joinToString(" · "))
                     }
                     // the screen of its own comes with TODO/021 step 24
                     is ArchivePreview.Training -> {
