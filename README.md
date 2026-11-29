@@ -6,7 +6,7 @@ usable with a mouse or other devices too. The data you collect let you check sta
 analyze performance, during and after the match: side-out and break point, rotations,
 distribution, zones and trends over the season.
 
-It runs on **Windows, macOS and Linux**; an **Android** app is in testing.
+It runs on **Windows, macOS and Linux**, and on **Android** from [Google Play](https://play.google.com/store/apps/details?id=io.github.naighes.scout4all).
 
 🌐 [Website and downloads](https://scout4all.com/)
 
