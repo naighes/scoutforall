@@ -30,6 +30,41 @@ mod tests {
         assert!(image.pixels().any(|pixel| pixel[3] == 0));
     }
 
+    /// `image` as a JPEG whose EXIF says how to turn it to see it upright.
+    fn jpeg_with_orientation(image: &DynamicImage, orientation: u8) -> Vec<u8> {
+        let mut bytes = Cursor::new(Vec::new());
+        image.write_to(&mut bytes, ImageFormat::Jpeg).unwrap();
+        let jpeg = bytes.into_inner();
+        // an APP1 segment right after the start of the image: a little
+        // endian TIFF with the one tag of the orientation
+        let exif = [
+            &[0xFF, 0xE1, 0x00, 0x22][..],
+            b"Exif\0\0",
+            b"II\x2A\0\x08\0\0\0",
+            &[0x01, 0x00],
+            &[0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00],
+            &[orientation, 0x00, 0x00, 0x00],
+            &[0x00, 0x00, 0x00, 0x00],
+        ]
+        .concat();
+        [&jpeg[..2], &exif, &jpeg[2..]].concat()
+    }
+
+    #[test]
+    fn a_photo_the_camera_stored_turned_is_seen_upright() {
+        // as the camera of a phone held upright: the pixels lie on a side
+        // or upside down, the EXIF says how to turn them
+        let upright = image::load_from_memory(ONE_FACE).unwrap();
+        for (orientation, stored) in [
+            (3, upright.rotate180()),
+            (6, upright.rotate270()),
+            (8, upright.rotate90()),
+        ] {
+            let cropped = crop_face(&jpeg_with_orientation(&stored, orientation));
+            assert!(cropped.is_ok(), "orientation {orientation}: {cropped:?}");
+        }
+    }
+
     #[test]
     fn a_photo_with_several_faces_is_refused() {
         assert!(matches!(
