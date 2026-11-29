@@ -14,7 +14,7 @@ use scout4all_core::{
     analytics::{
         finished::{FinishedMatches, QueuedFinishedMatches},
         queue_manager::QueueManager,
-        upload::{UploadStep, upload_next, upload_url},
+        upload::{UploadStep, upload_next},
     },
     assets::{LogoBackdrop, LogoTone},
     benchmark::{Measure, band, grade},
@@ -72,6 +72,7 @@ use scout4all_core::{
     },
     scouting::{ChoiceOrder, PlayerChoice, Progress, ScoutingError, ScoutingSession, ScoutingStep},
     season::{self, SeasonError, SeasonMember},
+    server_addons::{self, ServerAddonsProvider, StatisticsUpload},
     set_start::{self, MIN_PLAYERS_FOR_FALLBACK_LIBERO, NextSet, SetStartForm, next_set},
     settings::{
         ActivitySearch, ArchiveContacts, Consent, HomeView, PinnedTeams, TeamDefaults, VideoSeconds,
@@ -3960,6 +3961,8 @@ pub struct Scout4All {
     notice: Mutex<Option<String>>,
     /// the matches to upload for the statistics
     queue: Arc<UploadQueueManager>,
+    /// the services of the server this app was built with
+    addons: Arc<dyn ServerAddonsProvider>,
     /// whether the user allows the statistics, as in `config.json`
     uploads_enabled: Arc<AtomicBool>,
     /// sends the queue in the background, once `send_in_background`
@@ -4018,6 +4021,7 @@ impl Scout4All {
         let app = Self {
             runtime: Arc::new(runtime),
             queue: Arc::new(QueueManager::new(queue.clone(), queue)),
+            addons: server_addons::built_in(),
             uploads_enabled: Arc::new(AtomicBool::new(false)),
             sender: UploadSender::new(FIRST_RETRY, LAST_RETRY),
             team_reader: SqliteTeamReader::new(db.clone()),
@@ -5922,15 +5926,16 @@ impl Scout4All {
 
     /// Uploads the queued matches, one after the other, until one fails:
     /// whether some are left to try again later (no network, the API down).
-    /// Nothing to do when the user turned the statistics off or the app was
-    /// built without the URL of the API. It blocks for a while: the system
+    /// Nothing to do when the user turned the statistics off or the provider
+    /// of the app takes none. It blocks for a while: the system
     /// calls it in the background, when there's a network.
     pub fn upload_pending(&self) -> Uploads {
         let consent = self.read_config().map(|config| config.consent);
-        match (self.uploads_enabled.load(Ordering::Relaxed), upload_url()) {
-            (true, Some(url)) => self.upload_pending_to(&url),
+        let enabled = self.uploads_enabled.load(Ordering::Relaxed);
+        match (enabled, self.addons.statistics_upload()) {
+            (true, Some(upload)) => self.upload_pending_to(upload),
             (true, None) => {
-                log_info("statistics not sent: the app was built without ANALYTICS_UPLOAD_URL");
+                log_info("statistics not sent: the app was built without a server for them");
                 Uploads::Done
             }
             (false, _) => {
@@ -6192,12 +6197,12 @@ impl Scout4All {
         })
     }
 
-    fn upload_pending_to(&self, url: &str) -> Uploads {
+    fn upload_pending_to(&self, upload: &dyn StatisticsUpload) -> Uploads {
         loop {
             let source = SqliteUploads::new(self.db.clone(), self.language.clone());
             let step = self
                 .runtime
-                .block_on(upload_next(&source, &self.queue, url));
+                .block_on(upload_next(&source, &self.queue, upload));
             // each sent or dropped match leaves the queue: it ends
             match step {
                 Ok(UploadStep::Uploaded | UploadStep::Dropped) => continue,
@@ -6744,6 +6749,7 @@ fn count(team: &TeamEntry) -> u32 {
 #[allow(clippy::unwrap_used, clippy::unreachable)]
 pub(crate) mod tests {
     use super::*;
+    use scout4all_core::server_addons::Scout4AllServerAddonsProvider;
     use scout4all_core::{localization::labels, match_form::MatchInput, settings::TERMS_VERSION};
 
     /// A 1×1 PNG.
@@ -11417,7 +11423,9 @@ pub(crate) mod tests {
         let (_, m) = won_match(&app);
         // nothing listens there
         assert_eq!(
-            app.upload_pending_to("http://127.0.0.1:9/sign"),
+            app.upload_pending_to(&Scout4AllServerAddonsProvider::new(
+                "http://127.0.0.1:9/sign"
+            )),
             Uploads::Retry
         );
         assert_eq!(queued(&dir), vec![(m, 1)]);
@@ -11499,8 +11507,9 @@ pub(crate) mod tests {
     fn sending_to(app: &Arc<Scout4All>, url: String) {
         let core = Arc::downgrade(app);
         app.sender.start(Box::new(move || {
-            core.upgrade()
-                .map_or(Uploads::Done, |core| core.upload_pending_to(&url))
+            core.upgrade().map_or(Uploads::Done, |core| {
+                core.upload_pending_to(&Scout4AllServerAddonsProvider::new(url.clone()))
+            })
         }));
     }
 

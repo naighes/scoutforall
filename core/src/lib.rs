@@ -30,6 +30,7 @@ pub mod rally;
 pub mod reporting;
 pub mod scouting;
 pub mod season;
+pub mod server_addons;
 pub mod set_start;
 pub mod settings;
 pub mod shapes;

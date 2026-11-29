@@ -4,6 +4,7 @@ use crate::{
     errors::{AppError, IOError},
     logging::logger::{log_error, log_info},
     providers::{queue_reader::QueueReader, queue_writer::QueueWriter},
+    server_addons::StatisticsUpload,
     shapes::{
         country::CountryCode,
         enums::{GenderEnum, TeamClassificationEnum},
@@ -431,20 +432,19 @@ pub enum UploadStep {
     Dropped,
 }
 
-/// Tries once the first upload of the queue, through the API at
-/// `upload_url`. Whoever calls it decides when: the desktop every few
+/// Tries once the first upload of the queue, through `upload`. Whoever calls it decides when: the desktop every few
 /// seconds, the phone when there's a network.
 pub async fn upload_next<QR: QueueReader + Send + Sync, QW: QueueWriter + Send + Sync>(
     source: &(impl UploadSource + ?Sized),
     queue_manager: &QueueManager<QR, QW>,
-    upload_url: &str,
+    upload: &(impl StatisticsUpload + ?Sized),
 ) -> Result<UploadStep, AppError> {
     let queue = queue_manager.load().await?;
     let Some(pending) = queue.peek().cloned() else {
         return Ok(UploadStep::Empty);
     };
     match source.read(&pending.team_id, &pending.match_id).await {
-        Ok(m) => match process_single_upload(m, upload_url).await {
+        Ok(m) => match upload.send(m).await {
             Ok(()) => {
                 log_info(&format!(
                     "statistics sent: match {} after {} failed attempts",
@@ -482,7 +482,7 @@ pub async fn upload_next<QR: QueueReader + Send + Sync, QW: QueueWriter + Send +
 }
 
 // process a single upload
-async fn process_single_upload(m: ToUpload, upload_url: &str) -> Result<(), AppError> {
+pub(crate) async fn process_single_upload(m: ToUpload, upload_url: &str) -> Result<(), AppError> {
     let (signed_url, keys) = get_signed_url(&m.entry, m.neutral, &m.file_id, upload_url).await?;
     let archive = match_archive_of(&m.entry, m.set_files, keys, m.neutral, m.side_b)?;
     upload_to_signed_url(&signed_url, archive).await

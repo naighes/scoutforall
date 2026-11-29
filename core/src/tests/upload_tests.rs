@@ -20,6 +20,7 @@ pub(crate) mod tests {
             team_reader::TeamReader,
             team_writer::{TeamInput, TeamWriter},
         },
+        server_addons::Scout4AllServerAddonsProvider,
         shapes::{
             country::CountryCode,
             enums::GenderEnum,
@@ -258,7 +259,13 @@ pub(crate) mod tests {
 
         async fn upload_next(&self, api: &FakeApi) -> UploadStep {
             let source = SqliteUploads::new(self.p.db.clone(), Language::default());
-            upload_next(&source, &self.queue, &api.url).await.unwrap()
+            upload_next(
+                &source,
+                &self.queue,
+                &Scout4AllServerAddonsProvider::new(&api.url),
+            )
+            .await
+            .unwrap()
         }
 
         async fn queued(&self) -> Vec<(String, u8)> {

@@ -35,6 +35,7 @@ mod tests {
             team_reader::TeamReader,
             team_writer::{TeamInput, TeamWriter},
         },
+        server_addons::Scout4AllServerAddonsProvider,
         shapes::{player::PlayerEntry, set::SetEntry},
         storage::{Store, fs::FsStore, layout},
         tests::{
@@ -471,7 +472,10 @@ mod tests {
     {
         let api = FakeApi::start().await;
         loop {
-            match upload_next(source, queue, &api.url).await.unwrap() {
+            match upload_next(source, queue, &Scout4AllServerAddonsProvider::new(&api.url))
+                .await
+                .unwrap()
+            {
                 UploadStep::Uploaded => continue,
                 UploadStep::Empty => break,
                 step => panic!("{step:?}"),
@@ -572,7 +576,13 @@ mod tests {
         let api = FakeApi::start().await;
         let source = SqliteUploads::new(db.clone(), en());
         assert_eq!(
-            upload_next(&source, &queue, &api.url).await.unwrap(),
+            upload_next(
+                &source,
+                &queue,
+                &Scout4AllServerAddonsProvider::new(&api.url)
+            )
+            .await
+            .unwrap(),
             UploadStep::Dropped
         );
         assert_eq!(api.requests(), Vec::<String>::new());
