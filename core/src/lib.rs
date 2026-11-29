@@ -19,6 +19,7 @@ pub mod example;
 pub mod faces;
 pub mod legacy;
 pub mod licenses;
+pub mod local_archives;
 pub mod localization;
 pub mod logging;
 pub mod match_form;
