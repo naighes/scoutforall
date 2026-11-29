@@ -80,7 +80,7 @@ Each one says at its top what it does, its options and what it needs.
 | `scripts/clean-target.sh` | takes the stale build artifacts out of `target/`, which cargo never does and which grows into hundreds of GB: lists what would go and how much, `--apply` removes it, `--days N` sets what is stale (default 7 days), `--all` is `cargo clean`; the next build recompiles what was removed |
 | `scripts/release.sh` | releases the next version (`major`, `minor` or `patch`) from master: bump, commit, tag, push |
 | `scripts/generate_screenshots.py` | the screenshots (and the video) of the desktop app for the site, in every language |
-| `scripts/generate_phone_screenshots.py` | the screenshots of the Play listing, in every language, from the phone connected with USB debugging |
+| `scripts/generate_phone_screenshots.py` | the screenshots of the Play listing, in every language, from the phone connected with USB debugging; with `--site` also the phone of the site (captures and a rally recorded) |
 | `scripts/country_names.py` | writes `core/src/shapes/country_names.rs`, the names of the countries in the languages of the app, from the CLDR data |
 
 ## contributing
