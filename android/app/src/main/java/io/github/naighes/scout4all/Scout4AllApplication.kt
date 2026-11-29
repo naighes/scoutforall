@@ -37,7 +37,7 @@ open class Scout4AllApplication : Application() {
     private val lazyCore = lazy {
         val dataDir = File(filesDir, "scout4all").apply { mkdirs() }
         startLog(dataDir.path)
-        Scout4All.withClock(dataDir.path, language, AskingClock { clock }).also {
+        openCore(dataDir.path, language, AskingClock { clock }).also {
             mutableStartupNotice.value = it.startupNotice()
             addExampleTeam(it)
         }
@@ -52,6 +52,11 @@ open class Scout4AllApplication : Application() {
     fun forgetStartupNotice() {
         mutableStartupNotice.value = null
     }
+
+    /** The core on the data of `dataDir`, with the server the app was built
+     * with. */
+    protected open fun openCore(dataDir: String, language: String, clock: Clock): Scout4All =
+        Scout4All.withClock(dataDir, language, clock)
 
     /** The log of the core, one for the process, at the time of the app's clock. */
     protected open fun startLog(dataDir: String) = startCoreLog(dataDir, AskingClock { clock })

@@ -247,9 +247,10 @@ impl General {
             .unwrap_or_default();
         let seconds = self.core.video_seconds();
         let focused = self.form.focused;
+        let offered = self.core.offers_statistics_upload();
         let mut form = Form::new(
             s.general,
-            vec![
+            [
                 Field::choice(
                     s.language,
                     LanguageEnum::ALL
@@ -288,7 +289,13 @@ impl General {
                         .unwrap_or(0),
                 )
                 .hint(s.player_keys_detail),
-            ],
+            ]
+            .into_iter()
+            .enumerate()
+            // without a server for them, no choice about the statistics
+            .filter(|(i, _)| offered || *i != STATISTICS)
+            .map(|(_, field)| field)
+            .collect(),
         );
         form.plain = true;
         form.focused = focused;
@@ -302,9 +309,26 @@ impl General {
         }
     }
 
+    /// Where the field of a setting is in the form: those after the
+    /// statistics move up when there's no choice about them.
+    fn position(&self, setting: usize) -> usize {
+        match !self.core.offers_statistics_upload() && setting > STATISTICS {
+            true => setting - 1,
+            false => setting,
+        }
+    }
+
+    /// The setting of the field of the form: the other way of `position`.
+    fn setting(&self, field: usize) -> usize {
+        match !self.core.offers_statistics_upload() && field >= STATISTICS {
+            true => field + 1,
+            false => field,
+        }
+    }
+
     /// A field changed: saved at once.
     fn changed(&mut self, dir: &Path, s: &Strings, field: usize) {
-        let saved = match field {
+        let saved = match self.setting(field) {
             LANGUAGE => {
                 let language = LanguageEnum::ALL
                     .get(self.form.index(LANGUAGE))
@@ -351,8 +375,8 @@ impl General {
             }
             STEP | LEAD => {
                 let seconds = VideoSeconds {
-                    step_s: chosen_seconds(&STEP_SECONDS, self.form.index(STEP)),
-                    lead_s: chosen_seconds(&LEAD_SECONDS, self.form.index(LEAD)),
+                    step_s: chosen_seconds(&STEP_SECONDS, self.form.index(self.position(STEP))),
+                    lead_s: chosen_seconds(&LEAD_SECONDS, self.form.index(self.position(LEAD))),
                 };
                 self.core
                     .set_video_seconds(seconds)
@@ -361,7 +385,7 @@ impl General {
             }
             PLAYER_KEYS => {
                 let keys = PlayerKeysEnum::ALL
-                    .get(self.form.index(PLAYER_KEYS))
+                    .get(self.form.index(self.position(PLAYER_KEYS)))
                     .copied()
                     .unwrap_or_default();
                 save_player_keys(dir, keys, self.language).map(|()| self.player_keys = keys)
@@ -794,6 +818,45 @@ mod tests {
             settings.key(scout4all_keys::BACK_KEY, s),
             crate::settings::Outcome::Close
         ));
+    }
+
+    #[test]
+    fn without_a_server_no_choice_about_the_statistics() {
+        let s = crate::strings::strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let core = Scout4All::for_tests_without_server(
+            dir.path().to_string_lossy().into_owned(),
+            "it".into(),
+        )
+        .unwrap();
+        core.accept_terms().unwrap();
+        let mut settings = crate::settings::SettingsScreen::new(
+            core.clone(),
+            dir.path().to_path_buf(),
+            scout4all_keys::ScoutingKeys::default().normalized(),
+            LanguageEnum::It,
+            s,
+        );
+        let labels = |settings: &crate::settings::SettingsScreen| {
+            let fields = &settings.general.form.fields;
+            fields.iter().map(|f| f.label.clone()).collect::<Vec<_>>()
+        };
+        assert!(!labels(&settings).iter().any(|l| l == s.send_statistics));
+        // the settings after it still save theirs: the jump, then the lead
+        settings.key(key!(down), s);
+        settings.key(key!(down), s);
+        settings.key(key!(right), s);
+        settings.key(key!(down), s);
+        settings.key(key!(left), s);
+        assert_eq!(
+            core.video_seconds(),
+            VideoSeconds {
+                step_s: 6,
+                lead_s: 1
+            }
+        );
+        // the consent, untouched
+        assert!(core.analytics_enabled());
     }
 
     #[test]

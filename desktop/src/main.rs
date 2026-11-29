@@ -1007,8 +1007,9 @@ impl App {
         }
         let accept = matches!(message, Message::AcceptTerms)
             || matches!(message, Message::Key(ck) if *ck == scout4all_keys::key!(enter));
-        let toggle = matches!(message, Message::ToggleStatistics)
-            || matches!(message, Message::Key(ck) if *ck == scout4all_keys::key!(space));
+        let toggle = self.core.offers_statistics_upload()
+            && (matches!(message, Message::ToggleStatistics)
+                || matches!(message, Message::Key(ck) if *ck == scout4all_keys::key!(space)));
         match (accept, toggle, message) {
             (true, _, _) => {
                 // not saved: shown again at the next start, as the TUI
@@ -1835,9 +1836,10 @@ impl App {
     fn terms_view<'a>(&'a self, terms: &'a scout4all_mobile::Terms) -> Element<'a, Message> {
         let s = self.strings;
         let c = self.colors();
-        let on = self.core.analytics_enabled();
-        let below = column![
-            ui::list_row(
+        // without a server for them, no choice about the statistics
+        let statistics = self.core.offers_statistics_upload().then(|| {
+            let on = self.core.analytics_enabled();
+            Element::from(ui::list_row(
                 iced::widget::row![
                     ui::body(match on {
                         true => "■",
@@ -1857,26 +1859,30 @@ impl App {
                 false,
                 Some(Message::ToggleStatistics),
                 c,
-            ),
-            ui::answers(
+            ))
+        });
+        let below = iced::widget::Column::new()
+            .extend(statistics)
+            .push(ui::answers(
                 None,
                 theme::icons::CHECK,
                 s.accept_terms,
                 Some(Message::AcceptTerms),
                 c,
-            ),
-        ]
-        .spacing(14);
+            ))
+            .spacing(14);
         general::terms_view(terms, Some(below.into()), c)
     }
 
     fn terms_hints(&self) -> Vec<(String, String)> {
         let s = self.strings;
         let mut hints = general::scrolling_hints();
-        hints.extend([
-            (s.space.to_string(), s.send_statistics.to_string()),
-            ("Enter".to_string(), s.accept_terms.to_string()),
-        ]);
+        let statistics = self
+            .core
+            .offers_statistics_upload()
+            .then(|| (s.space.to_string(), s.send_statistics.to_string()));
+        hints.extend(statistics);
+        hints.push(("Enter".to_string(), s.accept_terms.to_string()));
         hints
     }
 

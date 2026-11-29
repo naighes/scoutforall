@@ -72,7 +72,10 @@ use scout4all_core::{
     },
     scouting::{ChoiceOrder, PlayerChoice, Progress, ScoutingError, ScoutingSession, ScoutingStep},
     season::{self, SeasonError, SeasonMember},
-    server_addons::{self, ServerAddonsProvider, StatisticsUpload},
+    server_addons::{
+        self, NoopServerAddonsProvider, Scout4AllServerAddonsProvider, ServerAddonsProvider,
+        StatisticsUpload,
+    },
     set_start::{self, MIN_PLAYERS_FOR_FALLBACK_LIBERO, NextSet, SetStartForm, next_set},
     settings::{
         ActivitySearch, ArchiveContacts, Consent, HomeView, PinnedTeams, TeamDefaults, VideoSeconds,
@@ -3974,28 +3977,11 @@ pub struct Scout4All {
 type UploadQueueManager = QueueManager<SqliteQueue, SqliteQueue>;
 
 impl Scout4All {
-    /// The data in `data_dir` with the clock of the tests ([`TestClock`]),
-    /// for the Rust tests of `mobile` and of the desktop.
-    pub fn for_tests(data_dir: String, language: String) -> Result<Arc<Self>, MobileError> {
-        Self::with_clock(data_dir, language, Arc::new(TestClock::new()))
-    }
-}
-
-#[uniffi::export]
-impl Scout4All {
-    /// The data in `data_dir`, created if missing; `language` is a code
-    /// like `"it"`, English when it isn't supported. Opens the database
-    /// (an error when it can't be opened, e.g. saved by a newer version)
-    /// and moves into it what the versions before left in the folder,
-    /// after a copy of it beside it (`startup_notice` tells what stayed).
-    /// Asks `clock` what time it is: the app's own, so that the app and
-    /// the core tell the same time. No constructor takes the system's by
-    /// itself: the app passes [`SystemClock`], a test [`TestClock`].
-    #[uniffi::constructor]
-    pub fn with_clock(
+    fn open(
         data_dir: String,
         language: String,
         clock: Arc<dyn Clock>,
+        addons: Arc<dyn ServerAddonsProvider>,
     ) -> Result<Arc<Self>, MobileError> {
         let data_dir = PathBuf::from(data_dir);
         let language = Language::new(LanguageEnum::from_str(&language).unwrap_or(LanguageEnum::En));
@@ -4021,7 +4007,7 @@ impl Scout4All {
         let app = Self {
             runtime: Arc::new(runtime),
             queue: Arc::new(QueueManager::new(queue.clone(), queue)),
-            addons: server_addons::built_in(),
+            addons,
             uploads_enabled: Arc::new(AtomicBool::new(false)),
             sender: UploadSender::new(FIRST_RETRY, LAST_RETRY),
             team_reader: SqliteTeamReader::new(db.clone()),
@@ -4044,6 +4030,77 @@ impl Scout4All {
         let enabled = app.read_config().is_ok_and(|c| c.consent.uploads_enabled());
         app.uploads_enabled.store(enabled, Ordering::Relaxed);
         Ok(Arc::new(app))
+    }
+}
+
+impl Scout4All {
+    /// The data in `data_dir` with the clock of the tests ([`TestClock`]),
+    /// for the Rust tests of `mobile` and of the desktop.
+    pub fn for_tests(data_dir: String, language: String) -> Result<Arc<Self>, MobileError> {
+        // a server that takes the statistics, at an address where nothing
+        // listens: the same whatever the tests were built with
+        let addons = Scout4AllServerAddonsProvider::new("http://127.0.0.1:9/sign");
+        Self::open(
+            data_dir,
+            language,
+            Arc::new(TestClock::new()),
+            Arc::new(addons),
+        )
+    }
+
+    /// As `for_tests`, in an app built without a server.
+    pub fn for_tests_without_server(
+        data_dir: String,
+        language: String,
+    ) -> Result<Arc<Self>, MobileError> {
+        Self::open(
+            data_dir,
+            language,
+            Arc::new(TestClock::new()),
+            Arc::new(NoopServerAddonsProvider),
+        )
+    }
+}
+
+#[uniffi::export]
+impl Scout4All {
+    /// The data in `data_dir`, created if missing; `language` is a code
+    /// like `"it"`, English when it isn't supported. Opens the database
+    /// (an error when it can't be opened, e.g. saved by a newer version)
+    /// and moves into it what the versions before left in the folder,
+    /// after a copy of it beside it (`startup_notice` tells what stayed).
+    /// Asks `clock` what time it is: the app's own, so that the app and
+    /// the core tell the same time. No constructor takes the system's by
+    /// itself: the app passes [`SystemClock`], a test [`TestClock`].
+    #[uniffi::constructor]
+    pub fn with_clock(
+        data_dir: String,
+        language: String,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Arc<Self>, MobileError> {
+        Self::open(data_dir, language, clock, server_addons::built_in())
+    }
+
+    /// As `with_clock`, as an app built without a server: for the tests of
+    /// the Android app.
+    #[uniffi::constructor]
+    pub fn without_server(
+        data_dir: String,
+        language: String,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Arc<Self>, MobileError> {
+        Self::open(
+            data_dir,
+            language,
+            clock,
+            Arc::new(NoopServerAddonsProvider),
+        )
+    }
+
+    /// Whether the app can send the statistics at all: without, the choice
+    /// about them isn't shown.
+    pub fn offers_statistics_upload(&self) -> bool {
+        self.addons.statistics_upload().is_some()
     }
 
     /// What the start has to tell, once: what of the data folder of the
@@ -6749,7 +6806,6 @@ fn count(team: &TeamEntry) -> u32 {
 #[allow(clippy::unwrap_used, clippy::unreachable)]
 pub(crate) mod tests {
     use super::*;
-    use scout4all_core::server_addons::Scout4AllServerAddonsProvider;
     use scout4all_core::{localization::labels, match_form::MatchInput, settings::TERMS_VERSION};
 
     /// A 1×1 PNG.
@@ -11429,6 +11485,33 @@ pub(crate) mod tests {
             Uploads::Retry
         );
         assert_eq!(queued(&dir), vec![(m, 1)]);
+    }
+
+    /// An app without a server queues the matches all the same: one built
+    /// with a server, on the same data, sends them.
+    #[test]
+    fn the_queue_of_an_app_without_a_server_is_sent_once_there_is_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = || dir.path().to_string_lossy().into_owned();
+        let app = Scout4All::for_tests_without_server(path(), "it".into()).unwrap();
+        assert!(!app.offers_statistics_upload());
+        app.accept_terms().unwrap();
+        let (_, m) = won_match(&app);
+        assert_eq!(app.upload_pending(), Uploads::Done);
+        assert_eq!(queued(&dir), vec![(m, 0)]);
+        drop(app);
+        let api = FakeApi::start();
+        let app = Scout4All::open(
+            path(),
+            "it".into(),
+            Arc::new(TestClock::new()),
+            Arc::new(Scout4AllServerAddonsProvider::new(api.url.clone())),
+        )
+        .unwrap();
+        assert!(app.offers_statistics_upload());
+        assert_eq!(app.upload_pending(), Uploads::Done);
+        assert_eq!(queued(&dir), vec![]);
+        assert_eq!(api.puts(), 1);
     }
 
     /// The API of the uploads, on a thread: `POST` answers with the signed

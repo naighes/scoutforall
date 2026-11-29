@@ -61,15 +61,18 @@ fun Context.sendUploads(policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
 private const val UPLOADS = "uploads"
 
 /** Whether the statistics of the matches are sent: under the terms and in
- * the settings, saved at once. */
+ * the settings, saved at once. Nothing in an app built without a server for
+ * them. */
 @Composable
 fun StatisticsSwitch(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val app = context.applicationContext as Scout4AllApplication
     val scope = rememberCoroutineScope()
-    // null while reading
+    // null while reading, and without a server
     var enabled by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) { enabled = app.core { it.analyticsEnabled() } }
+    LaunchedEffect(Unit) {
+        enabled = app.core { if (it.offersStatisticsUpload()) it.analyticsEnabled() else null }
+    }
     val notSaved = notSavedDialog()
     val checked = enabled ?: return
     val change = { on: Boolean ->
