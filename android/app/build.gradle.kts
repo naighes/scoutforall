@@ -23,6 +23,15 @@ val workspaceVersionCode: Int = workspaceVersion.split('.').map { it.toInt() }
     .also { parts -> if (parts.drop(1).any { it > 99 }) throw GradleException("$workspaceVersion: minor and patch must stay below 100") }
     .fold(0) { code, part -> code * 100 + part }
 
+/** A value of the `.env` at the root of the workspace, as `core/build.rs`
+ * reads it. */
+fun dotEnv(name: String): String? = rootProject.layout.projectDirectory.file("../.env").asFile
+    .takeIf { it.exists() }
+    ?.readLines()
+    ?.map { it.trim() }
+    ?.firstOrNull { it.substringBefore('=').trim() == name }
+    ?.substringAfter('=', "")?.trim()?.trim('"', '\'')
+
 /** The upload key, never in git: from the environment (the CI) or from
  * local.properties on this machine. Play re-signs the app with the key of
  * the app (Play App Signing): this one only proves who uploaded it. */
@@ -45,9 +54,9 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        // another one for who publishes their own build; the namespace of the
-        // code stays
-        applicationId = providers.environmentVariable("SCOUT4ALL_APPLICATION_ID").orNull
+        // another one for who publishes their own build, from the environment
+        // or the `.env` of the core; the namespace of the code stays
+        applicationId = (System.getenv("SCOUT4ALL_APPLICATION_ID") ?: dotEnv("SCOUT4ALL_APPLICATION_ID"))
             ?.trim()?.takeIf { it.isNotEmpty() } ?: "io.github.naighes.scout4all"
         minSdk = 28
         targetSdk = 37

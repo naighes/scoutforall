@@ -33,7 +33,27 @@ either.
 
 ## Building
 
-On your machine:
+On your machine, write the values once in a `.env` file at the root of the
+repository, which git ignores:
+
+```sh
+cp .env.example .env
+# fill it in, then, only when the file is new:
+touch core/build.rs
+cargo build --release --package scout4all-desktop
+```
+
+Or take them from the variables of your GitHub repository (see below), with
+the [GitHub CLI](https://cli.github.com/) signed in:
+
+```sh
+scripts/pull-env.sh          # --force to replace an existing .env
+```
+
+The script leaves `ANALYTICS_UPLOAD_URL` commented out: with it, what you
+scout while developing reaches the server.
+
+A variable of the environment, even empty, wins over `.env`:
 
 ```sh
 export SCOUT4ALL_REPOSITORY_URL=https://github.com/you/yourfork
@@ -44,8 +64,9 @@ cargo build --release --package scout4all-desktop
 
 For Android the same variables apply to `./gradlew assembleRelease` (see
 [android/README.md](../android/README.md) for the signing key).
+Gradle reads `.env` too.
 `ANALYTICS_UPLOAD_URL` can also be `analytics.upload.url` in
-`android/local.properties`.
+`android/local.properties`, which wins over `.env`.
 
 `cargo run` and `cargo test` need none of them. The compiler rebuilds what
 depends on a variable when it changes.
