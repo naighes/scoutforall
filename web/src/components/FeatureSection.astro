@@ -22,8 +22,7 @@ const phones = {
 }
 ---
 
-<!-- clip: the phones hang out of the windows, never out of the page -->
-<section id="features" class="bs-container bs-mt-lg overflow-x-clip">
+<section id="features" class="bs-container bs-mt-lg">
 
   { title && <h2 class="sr-only">{ title }</h2> }
 
@@ -48,7 +47,7 @@ const phones = {
         <div class:list={[
           'lg:col-span-8 relative',
           // room below for the phone hanging out of the window
-          phones[item.id] && 'pb-[14%] lg:pb-0',
+          phones[item.id] && 'pb-[30%] lg:pb-[12%]',
           i % 2 === 1 && 'lg:order-1',
         ]}>
           <AppWindow>
@@ -64,17 +63,17 @@ const phones = {
             />
           </AppWindow>
           { phones[item.id] && (
-            // on the outer side of the page: right when the window is on the
-            // right, left when it is on the left
+            // on the outer side of the window, inside the page: it hangs
+            // below the window, never out of the sides
             <PhoneFrame class:list={[
-              'absolute w-[24%] lg:w-[22%] -bottom-[2%] lg:-bottom-[10%]',
-              i % 2 === 1 ? 'left-[3%] lg:-left-[5%]' : 'right-[3%] lg:-right-[5%]',
+              'absolute bottom-0 w-[32%] lg:w-[28%]',
+              i % 2 === 1 ? 'left-[3%]' : 'right-[3%]',
             ]}>
               <Image
                 src={ screen(phones[item.id]) }
                 alt=""
                 widths={[ 240, 360, 480, 720 ]}
-                sizes="(min-width: 1024px) 14vw, 24vw"
+                sizes="(min-width: 1024px) 18vw, 32vw"
                 format="webp"
                 quality={ 85 }
                 class="block w-full h-auto"
