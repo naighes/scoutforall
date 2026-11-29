@@ -24,5 +24,10 @@
       { "id": "x86_64", "asset": "scout4all-x86_64-unknown-linux-gnu.tar.gz" },
       { "id": "aarch64", "asset": "scout4all-aarch64-unknown-linux-gnu.tar.gz" }
     ]
+  },
+  {
+    "id": "android",
+    "image": "/content-images/phone.svg",
+    "store": "https://play.google.com/store/apps/details?id=io.github.naighes.scout4all"
   }
 ]
