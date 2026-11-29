@@ -24,7 +24,7 @@
     v(-3pt)
     grid(
       columns: (1fr, auto),
-      [#labels.created_with #strong[scout4all] · #labels.website],
+      [#labels.created_with #strong[scout4all]#if labels.website != "" [ · #labels.website]],
       counter(page).display("1 / 1", both: true),
     )
   },

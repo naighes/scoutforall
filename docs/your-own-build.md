@@ -8,23 +8,23 @@ Mind the [LICENSE](../LICENSE) before you give your build to others.
 
 ## The variables of the build
 
-Environment variables read by the compiler. One left unset, or empty, keeps
-the value of the scout4all project, so **set them all** before you give your
-build to others: otherwise your users read our contacts and send us their
-reports.
+Environment variables read by the compiler. **Nothing is built in**: every
+value starts empty, and you set the ones you want. What is empty is not
+shown by the app.
 
 | variable | what it is | when unset |
 | --- | --- | --- |
-| `SCOUT4ALL_REPOSITORY_URL` | the source code and license links, and the releases the desktop app updates itself from | `https://github.com/naighes/scoutforall` |
-| `SCOUT4ALL_PRIVACY_URL` | your privacy notice | `https://scout4all.com/privacy/` |
-| `SCOUT4ALL_SUPPORT_EMAIL` | the contact in the terms of use | `support@scout4all.com` |
-| `SCOUT4ALL_REPORTS_EMAIL` | where users send the reports of problems | our issue tracker |
-| `SCOUT4ALL_DATA_CONTROLLER` | who answers for the data, in the terms of use | `Nicola Baldi` |
-| `SCOUT4ALL_WEBSITE` | the site at the foot of the PDF reports | `scout4all.com` |
+| `SCOUT4ALL_REPOSITORY_URL` | the source code and license links, and the releases the desktop app updates itself from | no links, no self update |
+| `SCOUT4ALL_PRIVACY_URL` | your privacy notice | no link |
+| `SCOUT4ALL_SUPPORT_EMAIL` | the contact in the terms of use | no contact |
+| `SCOUT4ALL_REPORTS_EMAIL` | where users send the reports of problems | no way to report, also after a crash |
+| `SCOUT4ALL_DATA_CONTROLLER` | who answers for the data, in the terms of use | not named |
+| `SCOUT4ALL_WEBSITE` | the site at the foot of the PDF reports, e.g. `example.org` | no site |
 | `ANALYTICS_UPLOAD_URL` | your server for the statistics, see below | **no server** |
-| `SCOUT4ALL_APPLICATION_ID` | the Android application id | `io.github.naighes.scout4all` |
+| `SCOUT4ALL_APPLICATION_ID` | the Android application id | `io.github.naighes.scout4all`: set yours to publish |
 
-The values are in [`core/src/build_config.rs`](../core/src/build_config.rs).
+The values are read in
+[`core/src/build_config.rs`](../core/src/build_config.rs).
 
 The desktop app updates itself only from a repository on GitHub
 (`https://github.com/<owner>/<name>`): with any other address it never looks
@@ -47,7 +47,8 @@ For Android the same variables apply to `./gradlew assembleRelease` (see
 `ANALYTICS_UPLOAD_URL` can also be `analytics.upload.url` in
 `android/local.properties`.
 
-`cargo run` and `cargo test` need none of them.
+`cargo run` and `cargo test` need none of them. The compiler rebuilds what
+depends on a variable when it changes.
 
 ## In the CI of a fork
 
@@ -55,6 +56,10 @@ In the settings of your repository, under *Secrets and variables → Actions →
 Variables*, add the variables above with the same names.
 `SCOUT4ALL_REPOSITORY_URL` is the exception: the workflows set it to the
 repository they run in, so a fork updates itself from its own releases.
+
+In the `naighes/scoutforall` repository the release workflows fail when a
+value or `ANALYTICS_UPLOAD_URL` is missing; in a fork they build with what
+there is.
 
 The Android workflows also need the signing key (`UPLOAD_KEYSTORE_BASE64`,
 `UPLOAD_STORE_PASSWORD`, `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD`, as

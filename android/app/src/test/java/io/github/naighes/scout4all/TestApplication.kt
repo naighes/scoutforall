@@ -2,6 +2,7 @@ package io.github.naighes.scout4all
 
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.naighes.scout4all.core.Clock
+import io.github.naighes.scout4all.core.ProjectLinks
 import io.github.naighes.scout4all.core.Scout4All
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,10 @@ open class TestApplication : Scout4AllApplication() {
 
     var startedAgain = 0
 
+    // whatever the core of the tests was built with
+    override val links: ProjectLinks
+        get() = ProjectLinks("https://example.org/scout", "https://example.org/privacy/", "help@example.org")
+
     override fun addExampleTeam(core: Scout4All) {}
 
     override fun startLog(dataDir: String) {}
@@ -44,8 +49,10 @@ open class TestApplication : Scout4AllApplication() {
     }
 }
 
-/** The app built without a server. */
-class NoServerApplication : TestApplication() {
+/** The app built with nothing: no server, no address. */
+class BareApplication : TestApplication() {
+    override val links: ProjectLinks get() = ProjectLinks("", "", "")
+
     override fun openCore(dataDir: String, language: String, clock: Clock): Scout4All =
         Scout4All.withoutServer(dataDir, language, clock)
 }

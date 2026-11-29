@@ -8,7 +8,9 @@ import android.telephony.TelephonyManager
 import io.github.naighes.scout4all.core.Clock
 import io.github.naighes.scout4all.core.InternalException
 import io.github.naighes.scout4all.core.MobileException
+import io.github.naighes.scout4all.core.ProjectLinks
 import io.github.naighes.scout4all.core.Scout4All
+import io.github.naighes.scout4all.core.projectLinks
 import io.github.naighes.scout4all.core.startLog as startCoreLog
 import java.io.File
 import java.util.Locale
@@ -27,6 +29,9 @@ open class Scout4AllApplication : Application() {
 
     /** What time it is, for the app and the core alike. */
     open val clock: Clock get() = SystemClock
+
+    /** The addresses the core was built with, each empty without one. */
+    open val links: ProjectLinks by lazy { projectLinks() }
 
     // the language chosen for the app, from the activity
     @Volatile private var language: String = Locale.getDefault().language

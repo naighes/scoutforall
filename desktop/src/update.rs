@@ -33,11 +33,13 @@ async fn on_a_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) 
 mod release {
     use {
         super::BIN_NAME,
-        scout4all_core::build_config::{REPOSITORY_URL, github_repository},
+        scout4all_core::build_config::github_repository,
         self_update::{Error, ReleaseAsset, backends::github::UpdateBuilder, errors::Result},
         std::{env::consts::EXE_SUFFIX, path::Path, process::Command},
     };
 
+    /// where the releases of this build are
+    pub const REPOSITORY: &str = scout4all_core::build_config::REPOSITORY_URL;
     const GITHUB_API_URL: &str = "https://api.github.com";
 
     /// The name of the release asset holding the bare binary for `target`.
@@ -72,10 +74,10 @@ mod release {
     }
 
     /// The updater, as the app and the tests configure it.
-    pub fn configure(api_base_url: &str, current_version: &str) -> UpdateBuilder {
+    pub fn configure(repository: &str, api_base_url: &str, current_version: &str) -> UpdateBuilder {
         let asset_name = binary_asset_name(self_update::get_target());
         // not on GitHub: no owner, no name, and `newer` doesn't ask
-        let (owner, name) = github_repository(REPOSITORY_URL).unwrap_or_default();
+        let (owner, name) = github_repository(repository).unwrap_or_default();
         let mut builder = self_update::backends::github::Update::configure();
         builder
             .api_base_url(api_base_url)
@@ -95,12 +97,16 @@ mod release {
     }
 
     /// The version of the latest release, when newer than this one.
-    pub fn newer(api_base_url: &str, current_version: &str) -> Result<Option<String>> {
+    pub fn newer(
+        repository: &str,
+        api_base_url: &str,
+        current_version: &str,
+    ) -> Result<Option<String>> {
         // releases are looked for on GitHub only
-        if github_repository(REPOSITORY_URL).is_none() {
+        if github_repository(repository).is_none() {
             return Ok(None);
         }
-        let releases = configure(api_base_url, current_version)
+        let releases = configure(repository, api_base_url, current_version)
             .build()?
             .get_latest_release()?;
         Ok(match (releases.is_update_available()?, releases.latest()) {
@@ -120,10 +126,14 @@ pub async fn newer() -> Option<String> {
     #[cfg(feature = "self-update")]
     {
         on_a_thread(|| {
-            release::newer(release::official(), &scout4all_mobile::version())
-                .map_err(|e| eprintln!("no update check: {e}"))
-                .ok()
-                .flatten()
+            release::newer(
+                release::REPOSITORY,
+                release::official(),
+                &scout4all_mobile::version(),
+            )
+            .map_err(|e| eprintln!("no update check: {e}"))
+            .ok()
+            .flatten()
         })
         .await
         .flatten()
@@ -137,11 +147,15 @@ pub async fn install() -> Result<String, String> {
     #[cfg(feature = "self-update")]
     {
         on_a_thread(|| {
-            release::configure(release::official(), &scout4all_mobile::version())
-                .build()
-                .and_then(|u| u.update())
-                .map(|status| status.version().to_string())
-                .map_err(|e| e.to_string())
+            release::configure(
+                release::REPOSITORY,
+                release::official(),
+                &scout4all_mobile::version(),
+            )
+            .build()
+            .and_then(|u| u.update())
+            .map(|status| status.version().to_string())
+            .map_err(|e| e.to_string())
         })
         .await
         .unwrap_or_else(|| Err("the update stopped".to_string()))
@@ -190,6 +204,8 @@ mod release_tests {
         },
         tempfile::TempDir,
     };
+
+    const THEIRS: &str = "https://github.com/naighes/scoutforall";
 
     const NEW_VERSION: &str = "9.9.9";
 
@@ -266,10 +282,10 @@ mod release_tests {
         let binary = fake_binary(NEW_VERSION);
         let url = serve_release(published(&binary));
         assert_eq!(
-            newer(&url, "0.13.0").unwrap(),
+            newer(THEIRS, &url, "0.13.0").unwrap(),
             Some(NEW_VERSION.to_string())
         );
-        let status = configure(&url, "0.13.0")
+        let status = configure(THEIRS, &url, "0.13.0")
             .bin_install_path(&exe)
             .build()
             .and_then(|u| u.update())
@@ -281,7 +297,7 @@ mod release_tests {
     #[test]
     fn up_to_date_nothing_is_offered() {
         let url = serve_release(published(&fake_binary(NEW_VERSION)));
-        assert_eq!(newer(&url, NEW_VERSION).unwrap(), None);
+        assert_eq!(newer(THEIRS, &url, NEW_VERSION).unwrap(), None);
     }
 
     #[test]
@@ -289,7 +305,7 @@ mod release_tests {
         let dir = TempDir::new().unwrap();
         let exe = installation(&dir);
         let url = serve_release(published(b"{\"bomFormat\":\"CycloneDX\"}"));
-        let err = configure(&url, "0.13.0")
+        let err = configure(THEIRS, &url, "0.13.0")
             .bin_install_path(&exe)
             .build()
             .and_then(|u| u.update())

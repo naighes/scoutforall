@@ -22,7 +22,7 @@
     grid(
       columns: (1fr, auto, auto),
       column-gutter: 12pt,
-      [#labels.created_with #strong[scout4all] · #labels.website],
+      [#labels.created_with #strong[scout4all]#if labels.website != "" [ · #labels.website]],
       sheet.printed,
       counter(page).display("1 / 1", both: true),
     )

@@ -58,12 +58,22 @@ class SettingsTest {
     }
 }
 
-/** Without a server for them, no choice about the statistics: neither in the
- * settings nor under the terms. */
+/** Built with nothing: no choice about the statistics without a server for
+ * them, neither in the settings nor under the terms; no row about the app
+ * that points nowhere. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = NoServerApplication::class)
-class NoServerTest {
+@Config(application = BareApplication::class)
+class BareBuildTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun theAboutOffersNoLinkAndNoReport() {
+        rule.setContent { Scout4AllTheme { AboutScreen(onBack = {}, onLicenses = {}) } }
+        rule.waitForText(string(R.string.third_party_licenses))
+        listOf(R.string.license, R.string.data_privacy, R.string.source_code, R.string.report_problem).forEach {
+            rule.onNodeWithText(string(it)).assertDoesNotExist()
+        }
+    }
 
     @Test
     fun theSettingsAndTheTermsOfferNoStatistics() {

@@ -34,8 +34,8 @@ permissions:
 
 env:
   # what the build points to (docs/your-own-build.md): the repository is the
-  # one running, so a fork updates itself from its releases; a variable not
-  # set leaves the value of scout4all
+  # one running, so a fork updates itself from its releases; the others are
+  # the variables of the repository, empty if not set
   SCOUT4ALL_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
   SCOUT4ALL_PRIVACY_URL: ${{ vars.SCOUT4ALL_PRIVACY_URL }}
   SCOUT4ALL_SUPPORT_EMAIL: ${{ vars.SCOUT4ALL_SUPPORT_EMAIL }}
@@ -103,8 +103,10 @@ jobs:
           ANALYTICS_UPLOAD_URL: ${{ vars.ANALYTICS_UPLOAD_URL }}
       - name: check the bundle
         run: |
-          # ours only: a fork may build without a server
-          [ -n "${ANALYTICS_UPLOAD_URL}" ] || [ "${GITHUB_REPOSITORY}" != "naighes/scoutforall" ] || { echo "no ANALYTICS_UPLOAD_URL: the app would send no statistics"; exit 1; }
+          # ours only: a fork sets what it wants
+          for name in ANALYTICS_UPLOAD_URL SCOUT4ALL_PRIVACY_URL SCOUT4ALL_SUPPORT_EMAIL SCOUT4ALL_REPORTS_EMAIL SCOUT4ALL_DATA_CONTROLLER SCOUT4ALL_WEBSITE; do
+            [ -n "${!name}" ] || [ "${GITHUB_REPOSITORY}" != "naighes/scoutforall" ] || { echo "no ${name}: set it in the variables of the repository"; exit 1; }
+          done
           bundle=android/app/build/outputs/bundle/release/app-release.aab
           certs="$(jarsigner -verify -verbose -certs "${bundle}")"
           echo "${certs}" | grep -q "jar verified" || { echo "the bundle is not signed"; exit 1; }
