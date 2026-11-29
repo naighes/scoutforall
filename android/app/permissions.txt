@@ -6,7 +6,7 @@
 
 # androidx (core): its own, to register receivers that aren't exported;
 # granted only to the app itself, never shown to the user
-io.github.naighes.scout4all.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 
 # the statistics of the matches, sent to the upload API (DATA-PRIVACY):
 # granted at install, never asked

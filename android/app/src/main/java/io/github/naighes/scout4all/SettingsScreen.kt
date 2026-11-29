@@ -42,16 +42,15 @@ import io.github.naighes.scout4all.core.CountryChoice
 import io.github.naighes.scout4all.core.MobileException
 import io.github.naighes.scout4all.core.SecondsRange
 import io.github.naighes.scout4all.core.VideoSeconds
+import io.github.naighes.scout4all.core.projectLinks
 import io.github.naighes.scout4all.core.version
 import io.github.naighes.scout4all.core.videoLeadRange
 import io.github.naighes.scout4all.core.videoStepRange
 import kotlinx.coroutines.launch
 
-private const val REPOSITORY = "https://github.com/naighes/scoutforall"
-// the privacy policy, also the one on Google Play: the text of DATA-PRIVACY
-private const val PRIVACY = "https://scout4all.com/privacy/"
-// the e-mail address that opens an issue on Linear, the tracker of the project
-private const val REPORTS = "scout4all-0fd59357fbe3@intake.linear.app"
+// the addresses the core was built with: the privacy policy is also the one
+// on Google Play, the reports open an issue on the tracker of the project
+private val links by lazy { projectLinks() }
 
 /** The settings: the language of the app (the system chooses it), the
  * country of a new team, the statistics sent, the seconds of the video, the
@@ -207,14 +206,14 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit = {}) {
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Row(stringResource(R.string.version), version, null)
             Row(stringResource(R.string.license), stringResource(R.string.license_name)) {
-                opened(context.browse("$REPOSITORY/blob/master/LICENSE"))
+                opened(context.browse("${links.repository}/blob/master/LICENSE"))
             }
             Row(stringResource(R.string.third_party_licenses), null, onLicenses)
             Row(stringResource(R.string.data_privacy), null) {
-                opened(context.browse(PRIVACY))
+                opened(context.browse(links.privacy))
             }
-            Row(stringResource(R.string.source_code), REPOSITORY.removePrefix("https://")) {
-                opened(context.browse(REPOSITORY))
+            Row(stringResource(R.string.source_code), links.repository.removePrefix("https://")) {
+                opened(context.browse(links.repository))
             }
             HorizontalDivider()
             Row(stringResource(R.string.report_problem), stringResource(R.string.report_problem_detail)) {
@@ -239,7 +238,7 @@ fun device(): String = "scout4all ${version()} · Android ${Build.VERSION.RELEAS
 /** An e-mail ready to send, that opens an issue on Linear. */
 fun Context.report(title: String, body: String) = open(
     Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
-        putExtra(Intent.EXTRA_EMAIL, arrayOf(REPORTS))
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(links.reports))
         putExtra(Intent.EXTRA_SUBJECT, "scout4all ${version()}: $title")
         putExtra(Intent.EXTRA_TEXT, body)
     },

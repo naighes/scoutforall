@@ -45,7 +45,10 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "io.github.naighes.scout4all"
+        // another one for who publishes their own build; the namespace of the
+        // code stays
+        applicationId = providers.environmentVariable("SCOUT4ALL_APPLICATION_ID").orNull
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: "io.github.naighes.scout4all"
         minSdk = 28
         targetSdk = 37
         versionCode = workspaceVersionCode
@@ -225,6 +228,7 @@ val uniffiBindgen = tasks.register<UniffiBindgen>("uniffiBindgen") {
  * are the ones of `permissions.txt`: a new one is a choice (the terms,
  * DATA-PRIVACY, the data safety of Play), not a side effect. */
 abstract class VerifyPermissions : DefaultTask() {
+    @get:Input abstract val applicationId: Property<String>
     @get:InputFile abstract val manifest: RegularFileProperty
     @get:InputFile abstract val allowed: RegularFileProperty
     @get:OutputFile abstract val checked: RegularFileProperty
@@ -240,6 +244,7 @@ abstract class VerifyPermissions : DefaultTask() {
             .toSortedSet()
         val listed = allowed.get().asFile.readLines()
             .map { it.substringBefore('#').trim() }
+            .map { it.replace("\${applicationId}", applicationId.get()) }
             .filter { it.isNotEmpty() }
             .toSortedSet()
         val added = declared - listed
@@ -341,6 +346,7 @@ androidComponents {
         val verify = tasks.register<VerifyPermissions>("verify${name}Permissions") {
             manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
             allowed.set(layout.projectDirectory.file("permissions.txt"))
+            applicationId.set(variant.applicationId)
             checked.set(layout.buildDirectory.file("permissions/${variant.name}.txt"))
         }
         // before any apk or bundle, installed or published

@@ -18,6 +18,7 @@ use scout4all_core::{
     },
     assets::{LogoBackdrop, LogoTone},
     benchmark::{Measure, band, grade},
+    build_config::{PRIVACY_URL, REPORTS_EMAIL, REPOSITORY_URL, filled},
     competition_form::{CompetitionForm, CompetitionFormError},
     db,
     detail::{Breakdown, FUNDAMENTALS, ServePath, Tone, by_player, by_rotation_in},
@@ -5815,7 +5816,7 @@ impl Scout4All {
         let labels = self.language.labels();
         Terms {
             title: labels.terms_of_use.to_string(),
-            paragraphs: labels.terms(labels.terms_upload).map(String::from).to_vec(),
+            paragraphs: labels.terms(labels.terms_upload).map(filled).to_vec(),
         }
     }
 
@@ -6039,6 +6040,24 @@ impl FinishedMatches for SentFinishedMatches {
     async fn finished(&self, team_id: Uuid, match_id: String, at: DateTime<Utc>) {
         self.queued.finished(team_id, match_id, at).await;
         self.sender.request();
+    }
+}
+
+/// The addresses of the project this app was built for.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ProjectLinks {
+    pub repository: String,
+    pub privacy: String,
+    /// where the reports of problems are sent
+    pub reports: String,
+}
+
+#[uniffi::export]
+pub fn project_links() -> ProjectLinks {
+    ProjectLinks {
+        repository: REPOSITORY_URL.to_string(),
+        privacy: PRIVACY_URL.to_string(),
+        reports: REPORTS_EMAIL.to_string(),
     }
 }
 
@@ -7318,12 +7337,13 @@ pub(crate) mod tests {
         let it = labels(LanguageEnum::It);
         assert_eq!(
             terms.paragraphs,
-            vec![
+            [
                 it.terms_free,
                 it.terms_license,
                 it.terms_upload,
                 it.terms_full
             ]
+            .map(scout4all_core::build_config::filled)
         );
         app.set_language("pl".into());
         assert_eq!(app.terms().title, "warunki korzystania");

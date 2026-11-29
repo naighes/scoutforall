@@ -43,7 +43,7 @@ jobs:
       - name: upload the listing
         run: |
           fastlane supply \
-            --package_name io.github.naighes.scout4all \
+            --package_name "${PACKAGE_NAME}" \
             --track "${TRACK}" \
             --version_code "$(python3 -I android/fastlane/check.py --version-code)" \
             --metadata_path android/fastlane/metadata/android \
@@ -54,3 +54,4 @@ jobs:
         env:
           SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}
+          PACKAGE_NAME: ${{ vars.SCOUT4ALL_APPLICATION_ID || 'io.github.naighes.scout4all' }}

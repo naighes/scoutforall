@@ -33,8 +33,18 @@ permissions:
   contents: read
 
 env:
+  # what the build points to (docs/your-own-build.md): the repository is the
+  # one running, so a fork updates itself from its releases; a variable not
+  # set leaves the value of scout4all
+  SCOUT4ALL_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+  SCOUT4ALL_PRIVACY_URL: ${{ vars.SCOUT4ALL_PRIVACY_URL }}
+  SCOUT4ALL_SUPPORT_EMAIL: ${{ vars.SCOUT4ALL_SUPPORT_EMAIL }}
+  SCOUT4ALL_REPORTS_EMAIL: ${{ vars.SCOUT4ALL_REPORTS_EMAIL }}
+  SCOUT4ALL_DATA_CONTROLLER: ${{ vars.SCOUT4ALL_DATA_CONTROLLER }}
+  SCOUT4ALL_WEBSITE: ${{ vars.SCOUT4ALL_WEBSITE }}
+  SCOUT4ALL_APPLICATION_ID: ${{ vars.SCOUT4ALL_APPLICATION_ID }}
   CARGO_TERM_COLOR: always
-  PACKAGE_NAME: io.github.naighes.scout4all
+  PACKAGE_NAME: ${{ vars.SCOUT4ALL_APPLICATION_ID || 'io.github.naighes.scout4all' }}
 
 jobs:
   bundle:
@@ -93,7 +103,8 @@ jobs:
           ANALYTICS_UPLOAD_URL: ${{ vars.ANALYTICS_UPLOAD_URL }}
       - name: check the bundle
         run: |
-          [ -n "${ANALYTICS_UPLOAD_URL}" ] || { echo "no ANALYTICS_UPLOAD_URL: the app would send no statistics"; exit 1; }
+          # ours only: a fork may build without a server
+          [ -n "${ANALYTICS_UPLOAD_URL}" ] || [ "${GITHUB_REPOSITORY}" != "naighes/scoutforall" ] || { echo "no ANALYTICS_UPLOAD_URL: the app would send no statistics"; exit 1; }
           bundle=android/app/build/outputs/bundle/release/app-release.aab
           certs="$(jarsigner -verify -verbose -certs "${bundle}")"
           echo "${certs}" | grep -q "jar verified" || { echo "the bundle is not signed"; exit 1; }

@@ -33,13 +33,12 @@ async fn on_a_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) 
 mod release {
     use {
         super::BIN_NAME,
+        scout4all_core::build_config::{REPOSITORY_URL, github_repository},
         self_update::{Error, ReleaseAsset, backends::github::UpdateBuilder, errors::Result},
         std::{env::consts::EXE_SUFFIX, path::Path, process::Command},
     };
 
     const GITHUB_API_URL: &str = "https://api.github.com";
-    const REPO_OWNER: &str = "naighes";
-    const REPO_NAME: &str = "scoutforall";
 
     /// The name of the release asset holding the bare binary for `target`.
     pub fn binary_asset_name(target: &str) -> String {
@@ -75,11 +74,13 @@ mod release {
     /// The updater, as the app and the tests configure it.
     pub fn configure(api_base_url: &str, current_version: &str) -> UpdateBuilder {
         let asset_name = binary_asset_name(self_update::get_target());
+        // not on GitHub: no owner, no name, and `newer` doesn't ask
+        let (owner, name) = github_repository(REPOSITORY_URL).unwrap_or_default();
         let mut builder = self_update::backends::github::Update::configure();
         builder
             .api_base_url(api_base_url)
-            .repo_owner(REPO_OWNER)
-            .repo_name(REPO_NAME)
+            .repo_owner(owner)
+            .repo_name(name)
             .bin_name(BIN_NAME)
             .current_version(current_version)
             .asset_matcher(move |assets: &[ReleaseAsset]| {
@@ -95,6 +96,10 @@ mod release {
 
     /// The version of the latest release, when newer than this one.
     pub fn newer(api_base_url: &str, current_version: &str) -> Result<Option<String>> {
+        // releases are looked for on GitHub only
+        if github_repository(REPOSITORY_URL).is_none() {
+            return Ok(None);
+        }
         let releases = configure(api_base_url, current_version)
             .build()?
             .get_latest_release()?;

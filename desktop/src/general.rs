@@ -23,6 +23,7 @@ use {
         },
     },
     scout4all_core::{
+        build_config::{PRIVACY_URL, REPORTS_EMAIL, REPOSITORY_URL},
         settings::{LEAD_SECONDS, STEP_SECONDS, VideoSeconds},
         shapes::enums::LanguageEnum,
     },
@@ -30,12 +31,6 @@ use {
     scout4all_mobile::{Licenses, Scout4All, Terms},
     std::{path::Path, sync::Arc},
 };
-
-const REPOSITORY: &str = "https://github.com/naighes/scoutforall";
-/// the privacy policy, the text of DATA-PRIVACY
-const PRIVACY: &str = "https://scout4all.com/privacy/";
-/// the e-mail address that opens an issue on Linear, as the app's
-const REPORTS: &str = "scout4all-0fd59357fbe3@intake.linear.app";
 
 // the fields
 const LANGUAGE: usize = 0;
@@ -184,7 +179,7 @@ pub fn report_url(s: &Strings) -> String {
     );
     let body = ui::fill(s.report_body, &[device()]);
     format!(
-        "mailto:{REPORTS}?subject={}&body={}",
+        "mailto:{REPORTS_EMAIL}?subject={}&body={}",
         encoded(&subject),
         encoded(&body)
     )
@@ -397,9 +392,9 @@ impl General {
 
     fn open(&mut self, s: &Strings, link: Link) {
         let url = match link {
-            Link::License => format!("{REPOSITORY}/blob/master/LICENSE"),
-            Link::Privacy => PRIVACY.to_string(),
-            Link::Source => REPOSITORY.to_string(),
+            Link::License => format!("{REPOSITORY_URL}/blob/master/LICENSE"),
+            Link::Privacy => PRIVACY_URL.to_string(),
+            Link::Source => REPOSITORY_URL.to_string(),
             Link::Report => report_url(s),
         };
         self.error = open::that_detached(url)
@@ -551,12 +546,12 @@ fn about<'a>(s: &'static Strings, language: LanguageEnum, c: Colors) -> Element<
             ),
             line(
                 s.data_privacy,
-                ui::pill(PRIVACY, false, Some(Message::Open(Link::Privacy)), c)
+                ui::pill(PRIVACY_URL, false, Some(Message::Open(Link::Privacy)), c)
             ),
             line(
                 s.source_code,
                 ui::pill(
-                    REPOSITORY.trim_start_matches("https://"),
+                    REPOSITORY_URL.trim_start_matches("https://"),
                     false,
                     Some(Message::Open(Link::Source)),
                     c
@@ -863,7 +858,7 @@ mod tests {
     fn the_report_is_an_e_mail_ready_to_send() {
         let s = crate::strings::strings(LanguageEnum::It);
         let url = report_url(s);
-        assert!(url.starts_with(&format!("mailto:{REPORTS}?subject=scout4all%20")));
+        assert!(url.starts_with(&format!("mailto:{REPORTS_EMAIL}?subject=scout4all%20")));
         assert!(url.contains("Problema%20nell%27app%20desktop"));
         assert!(!url.contains(' '));
         assert!(!url.contains('\n'));

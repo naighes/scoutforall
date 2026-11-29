@@ -5,6 +5,7 @@ pub mod analysis;
 pub mod analytics;
 pub mod assets;
 pub mod benchmark;
+pub mod build_config;
 pub mod clock;
 pub mod competition_form;
 pub mod constants;

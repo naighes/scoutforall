@@ -51,11 +51,15 @@ cargo run --release --package scout4all-desktop
 cargo test --workspace
 ```
 
+To build your own version, with your addresses and your server or none, see
+[docs/your-own-build.md](docs/your-own-build.md).
+
 The repository:
 
 | folder | what it is |
 | --- | --- |
 | `core/` | the domain, independent of the user interface: lineup, replay of the events, statistics, PDF report, persistence |
+| `docs/` | the [documentation](docs/README.md) for who builds or forks the project |
 | `desktop/` | the desktop app (Windows, macOS, Linux), written with [iced](https://iced.rs/) |
 | `keys/` | the keys of the scouting, shared by the apps with a keyboard |
 | `mobile/` | the bindings of the core for the native apps, generated with [UniFFI](https://mozilla.github.io/uniffi-rs/) |

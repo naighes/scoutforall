@@ -1,0 +1,12 @@
+# The variables of the build that `cross` gives to its container (aarch64
+# linux in the releases): without, they don't reach the compiler.
+[build.env]
+passthrough = [
+    "ANALYTICS_UPLOAD_URL",
+    "SCOUT4ALL_REPOSITORY_URL",
+    "SCOUT4ALL_PRIVACY_URL",
+    "SCOUT4ALL_SUPPORT_EMAIL",
+    "SCOUT4ALL_REPORTS_EMAIL",
+    "SCOUT4ALL_DATA_CONTROLLER",
+    "SCOUT4ALL_WEBSITE",
+]

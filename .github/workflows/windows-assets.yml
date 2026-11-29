@@ -12,6 +12,15 @@ on:
         required: true
 
 env:
+  # what the build points to (docs/your-own-build.md): the repository is the
+  # one running, so a fork updates itself from its releases; a variable not
+  # set leaves the value of scout4all
+  SCOUT4ALL_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+  SCOUT4ALL_PRIVACY_URL: ${{ vars.SCOUT4ALL_PRIVACY_URL }}
+  SCOUT4ALL_SUPPORT_EMAIL: ${{ vars.SCOUT4ALL_SUPPORT_EMAIL }}
+  SCOUT4ALL_REPORTS_EMAIL: ${{ vars.SCOUT4ALL_REPORTS_EMAIL }}
+  SCOUT4ALL_DATA_CONTROLLER: ${{ vars.SCOUT4ALL_DATA_CONTROLLER }}
+  SCOUT4ALL_WEBSITE: ${{ vars.SCOUT4ALL_WEBSITE }}
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
@@ -45,6 +54,8 @@ jobs:
           [ "$(gh release view "${TAG}" --json isDraft --jq .isDraft)" = "false" ] || { echo "${TAG} is not published"; exit 1; }
           echo "VERSION=${version}" >> "$GITHUB_ENV"
       - name: check the URL of the statistics
+        # ours only: a fork may build without a server
+        if: github.repository == 'naighes/scoutforall'
         shell: bash
         run: '[ -n "${ANALYTICS_UPLOAD_URL}" ] || { echo "no ANALYTICS_UPLOAD_URL: the app would send no statistics"; exit 1; }'
         env:
