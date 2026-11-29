@@ -79,7 +79,7 @@ use scout4all_core::{
     },
     set_start::{self, MIN_PLAYERS_FOR_FALLBACK_LIBERO, NextSet, SetStartForm, next_set},
     settings::{
-        ActivitySearch, ArchiveContacts, ArchiveMatches, Consent, HomeView, PinnedTeams,
+        self, ActivitySearch, ArchiveContacts, ArchiveMatches, Consent, HomeView, PinnedTeams,
         TeamDefaults, VideoSeconds,
     },
     shapes::{
@@ -117,7 +117,7 @@ use scout4all_core::{
 };
 use sender::{FIRST_RETRY, LAST_RETRY, UploadSender};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, from_slice, to_value, to_vec_pretty};
+use serde_json::{Map, Value, from_slice, from_value, to_value, to_vec_pretty};
 use std::{
     path::{Path, PathBuf},
     str::FromStr,
@@ -3942,7 +3942,9 @@ impl Correction {
 }
 
 /// The data of the app, in a folder like `~/.scout4all`: the database
-/// (`scout4all.db`) and the settings (`config.json`, `clips.json`). The
+/// (`scout4all.db`) and the settings (`config.json`, `clips.json`). That's
+/// the default archive; the others are in folders of their own
+/// (`local_archives`), one open at a time. The
 /// folders of the teams of the versions before the database move into it
 /// when the app starts (`legacy::migrate`).
 #[derive(uniffi::Object)]
@@ -3961,8 +3963,10 @@ pub struct Scout4All {
     training: SqliteTraining,
     set_writer: Arc<dyn SetWriter + Send + Sync>,
     videos: SqliteVideoProfiles,
-    /// for `config.json`
+    /// the data folder, for the `config.json` of the user
     store: Arc<dyn Store>,
+    /// the archive open, none for the default one
+    archive: Option<OpenArchive>,
     /// what the start has to tell (the migration of the data folder),
     /// until the app asks for it
     notice: Mutex<Option<String>>,
@@ -3979,6 +3983,58 @@ pub struct Scout4All {
 }
 
 type UploadQueueManager = QueueManager<SqliteQueue, SqliteQueue>;
+
+/// An archive beside the default one, open.
+struct OpenArchive {
+    id: Uuid,
+    /// its folder, for its `config.json`
+    store: Arc<dyn Store>,
+}
+
+/// The last archive chosen, when it's still there with its database; the
+/// default one without, and with why when it can't be opened.
+fn open_chosen(
+    runtime: &Runtime,
+    store: &dyn Store,
+    data_dir: &Path,
+    labels: &Labels,
+) -> Result<(Database, Option<OpenArchive>, Option<String>), MobileError> {
+    let default = |notice| {
+        open_database(&data_dir.join(layout::DATABASE), labels).map(|db| (db, None, notice))
+    };
+    match chosen_archive(runtime, store) {
+        None => default(None),
+        Some(id) => {
+            let folder = data_dir.join(layout::archive_folder(&id));
+            match open_database(&folder.join(layout::DATABASE), labels) {
+                Ok(db) => Ok((
+                    db,
+                    Some(OpenArchive {
+                        id,
+                        store: Arc::new(FsStore::new(&folder)),
+                    }),
+                    None,
+                )),
+                // not stuck on it: from the default one another can be chosen
+                Err(e) => {
+                    log_error(&format!("could not open the archive {id}: {e}"));
+                    default(Some(e.to_string()))
+                }
+            }
+        }
+    }
+}
+
+/// The archive in `config.json` as the last one chosen, if still there.
+fn chosen_archive(runtime: &Runtime, store: &dyn Store) -> Option<Uuid> {
+    let bytes = runtime.block_on(store.read(CONFIG)).ok().flatten()?;
+    let config: Map<String, Value> = from_slice(&bytes).ok()?;
+    let id = Uuid::parse_str(config.get(LAST_ARCHIVE)?.as_str()?).ok()?;
+    runtime
+        .block_on(store.exists(&layout::archive_folder(&id)))
+        .is_ok_and(|exists| exists)
+        .then_some(id)
+}
 
 impl Scout4All {
     fn open(
@@ -3998,15 +4054,22 @@ impl Scout4All {
             .map_err(|e| MobileError::Failed {
                 reason: e.to_string(),
             })?;
-        let db = open_database(&data_dir.join(layout::DATABASE), language.labels())?;
-        let notice = migrate_folder(
-            &runtime,
-            &*store,
-            &db,
-            &data_dir,
-            language.labels(),
-            clock.today(),
-        );
+        let (db, archive, unopened) = open_chosen(&runtime, &*store, &data_dir, language.labels())?;
+        // only the data folder has what the versions before it left
+        let notice = match archive {
+            Some(_) => None,
+            None => migrate_folder(
+                &runtime,
+                &*store,
+                &db,
+                &data_dir,
+                language.labels(),
+                clock.today(),
+            )
+            .into_iter()
+            .chain(unopened)
+            .reduce(|first, second| format!("{first}\n{second}")),
+        };
         let queue = Arc::new(SqliteQueue::new(db.clone()));
         let app = Self {
             runtime: Arc::new(runtime),
@@ -4026,6 +4089,7 @@ impl Scout4All {
             videos: SqliteVideoProfiles(db.clone()),
             db,
             store,
+            archive,
             notice: Mutex::new(notice),
             language,
             clock,
@@ -4105,6 +4169,34 @@ impl Scout4All {
     /// about them isn't shown.
     pub fn offers_statistics_upload(&self) -> bool {
         self.addons.statistics_upload().is_some()
+    }
+
+    /// The id of the archive open, none for the default one.
+    pub fn open_archive(&self) -> Option<String> {
+        self.archive.as_ref().map(|archive| archive.id.to_string())
+    }
+
+    /// Remembers the archive to open from now on, none for the default
+    /// one: the app then opens the core again.
+    pub fn choose_archive(&self, archive_id: Option<String>) -> Result<(), MobileError> {
+        let id = archive_id.as_deref().map(parse_id).transpose()?;
+        if let Some(id) = id {
+            let folder = layout::archive_folder(&id);
+            if !self.runtime.block_on(self.store.exists(&folder))? {
+                return Err(failed(format!("no archive {id}")));
+            }
+        }
+        self.update_config(|config| {
+            let kept = config
+                .other
+                .into_iter()
+                .filter(|(key, _)| key != LAST_ARCHIVE);
+            let chosen = id.map(|id| (LAST_ARCHIVE.to_string(), Value::from(id.to_string())));
+            AppConfig {
+                other: kept.chain(chosen).collect(),
+                ..config
+            }
+        })
     }
 
     /// What the start has to tell, once: what of the data folder of the
@@ -5874,8 +5966,12 @@ impl Scout4All {
 
     /// On a new installation, the example team, and the tutorial to show
     /// once the terms are accepted: whether it was added. Nothing on an
-    /// update. To call at startup, before the teams are listed.
+    /// update, nor in an archive beside the default one, which starts
+    /// empty. To call at startup, before the teams are listed.
     pub fn add_example_team_if_new(&self) -> Result<bool, MobileError> {
+        if self.archive.is_some() {
+            return Ok(false);
+        }
         let added = self.runtime.block_on(example::add_example_team_if_new(
             &*self.store,
             &self.team_reader,
@@ -6219,6 +6315,9 @@ pub struct ThirdPartyLicense {
 /// The key of the language in `config.json`.
 const LANGUAGE: &str = "language";
 
+/// The key of the last archive chosen in the `config.json` of the user.
+const LAST_ARCHIVE: &str = "last_archive";
+
 /// `config.json`: the settings shared by the apps, and those of the others
 /// (the keys and the language of the TUI), kept as they are.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -6370,8 +6469,7 @@ impl Scout4All {
                 .collect(),
             ..config
         };
-        let bytes = to_vec_pretty(&config).map_err(failed)?;
-        self.runtime.block_on(self.store.write(CONFIG, &bytes))?;
+        self.write_config(&config)?;
         self.uploads_enabled
             .store(config.consent.uploads_enabled(), Ordering::Relaxed);
         Ok(())
@@ -6381,19 +6479,69 @@ impl Scout4All {
     /// defaults take its place: kept, the terms would come back at every
     /// start, and the choice about the statistics could never be saved.
     fn set_aside_config(&self, error: &MobileError) -> Result<AppConfig, MobileError> {
-        log_error(&format!("could not read the settings, set aside: {error}"));
-        if let Some(bytes) = self.runtime.block_on(self.store.read(CONFIG))? {
-            self.runtime
-                .block_on(self.store.write(UNREADABLE_CONFIG, &bytes))?;
-        }
+        self.set_aside(&*self.store, error)?;
         Ok(AppConfig::default())
     }
 
-    /// `config.json`, the defaults when missing.
+    fn set_aside(&self, store: &dyn Store, error: &MobileError) -> Result<(), MobileError> {
+        log_error(&format!("could not read the settings, set aside: {error}"));
+        if let Some(bytes) = self.runtime.block_on(store.read(CONFIG))? {
+            self.runtime
+                .block_on(store.write(UNREADABLE_CONFIG, &bytes))?;
+        }
+        Ok(())
+    }
+
+    /// The settings, the defaults when missing: those of the user, with
+    /// those of the open archive.
     fn read_config(&self) -> Result<AppConfig, MobileError> {
-        match self.runtime.block_on(self.store.read(CONFIG))? {
+        match &self.archive {
+            None => match self.runtime.block_on(self.store.read(CONFIG))? {
+                Some(bytes) => from_slice(&bytes).map_err(failed),
+                None => Ok(AppConfig::default()),
+            },
+            Some(archive) => {
+                let global = self.read_map(&*self.store)?;
+                // unreadable, its teams only lose their preferences
+                let own = self.read_map(&*archive.store).unwrap_or_else(|e| {
+                    log_error(&format!("could not read the settings of the archive: {e}"));
+                    Map::new()
+                });
+                from_value(Value::Object(settings::joined(global, own))).map_err(failed)
+            }
+        }
+    }
+
+    /// Writes the settings back where each of them is from.
+    fn write_config(&self, config: &AppConfig) -> Result<(), MobileError> {
+        match &self.archive {
+            None => self.write_file(&*self.store, config),
+            Some(archive) => {
+                let settings = match to_value(config).map_err(failed)? {
+                    Value::Object(settings) => settings,
+                    _ => return Err(failed("the settings aren't an object")),
+                };
+                let global = self.read_map(&*self.store).unwrap_or_default();
+                let own = self
+                    .read_map(&*archive.store)
+                    .or_else(|e| self.set_aside(&*archive.store, &e).map(|()| Map::new()))?;
+                let (global, own) = settings::split(settings, global, own);
+                self.write_file(&*self.store, &global)?;
+                self.write_file(&*archive.store, &own)
+            }
+        }
+    }
+
+    fn write_file(&self, store: &dyn Store, content: &impl Serialize) -> Result<(), MobileError> {
+        let bytes = to_vec_pretty(content).map_err(failed)?;
+        Ok(self.runtime.block_on(store.write(CONFIG, &bytes))?)
+    }
+
+    /// The keys of the `config.json` of `store`, none when missing.
+    fn read_map(&self, store: &dyn Store) -> Result<Map<String, Value>, MobileError> {
+        match self.runtime.block_on(store.read(CONFIG))? {
             Some(bytes) => from_slice(&bytes).map_err(failed),
-            None => Ok(AppConfig::default()),
+            None => Ok(Map::new()),
         }
     }
 
@@ -6853,7 +7001,9 @@ fn count(team: &TeamEntry) -> u32 {
 #[allow(clippy::unwrap_used, clippy::unreachable)]
 pub(crate) mod tests {
     use super::*;
-    use scout4all_core::{localization::labels, match_form::MatchInput, settings::TERMS_VERSION};
+    use scout4all_core::{
+        local_archives, localization::labels, match_form::MatchInput, settings::TERMS_VERSION,
+    };
 
     /// A 1×1 PNG.
     pub(crate) const PNG: &[u8] = &[
@@ -7215,6 +7365,107 @@ pub(crate) mod tests {
 
     fn config(dir: &tempfile::TempDir) -> Value {
         from_slice(&std::fs::read(dir.path().join(CONFIG)).unwrap()).unwrap()
+    }
+
+    /// An archive beside the default one, chosen: the app opened on it.
+    fn app_in_archive(dir: &tempfile::TempDir) -> (Arc<Scout4All>, Uuid) {
+        let store = FsStore::new(dir.path());
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        let id = runtime
+            .block_on(local_archives::create(&store, "Under 16"))
+            .unwrap()
+            .id;
+        app(dir, "it").choose_archive(Some(id.to_string())).unwrap();
+        (app(dir, "it"), id)
+    }
+
+    fn archive_config(dir: &tempfile::TempDir, id: Uuid) -> PathBuf {
+        dir.path().join(layout::archive_folder(&id)).join(CONFIG)
+    }
+
+    #[test]
+    fn the_last_archive_chosen_opens_with_its_own_teams() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(app(&dir, "it").add_example_team_if_new().unwrap());
+
+        let (archive, id) = app_in_archive(&dir);
+
+        assert_eq!(archive.open_archive(), Some(id.to_string()));
+        // empty, no example team of its own
+        assert!(!archive.add_example_team_if_new().unwrap());
+        assert!(archive.teams().unwrap().is_empty());
+        archive.choose_archive(None).unwrap();
+        let default = app(&dir, "it");
+        assert_eq!(default.open_archive(), None);
+        assert_eq!(default.teams().unwrap().len(), 1);
+        assert!(config(&dir).get("last_archive").is_none());
+    }
+
+    #[test]
+    fn an_archive_has_its_own_preferences_of_the_teams() {
+        let dir = tempfile::tempdir().unwrap();
+        let default = app(&dir, "it");
+        let pinned = Uuid::new_v4().to_string();
+        default.set_pinned(pinned.clone(), true).unwrap();
+        default
+            .set_default_country(CountryCode::known("IT").unwrap())
+            .unwrap();
+        let (archive, id) = app_in_archive(&dir);
+        assert!(archive.default_country().is_none());
+        let hidden = Uuid::new_v4().to_string();
+
+        archive.set_hidden(hidden.clone(), true).unwrap();
+        archive
+            .set_default_country(CountryCode::known("PL").unwrap())
+            .unwrap();
+        // of the user: in every archive
+        archive.accept_terms().unwrap();
+
+        let own: Value = from_slice(&std::fs::read(archive_config(&dir, id)).unwrap()).unwrap();
+        assert_eq!(
+            own,
+            serde_json::json!({ "country": "PL", "hidden_teams": [hidden] })
+        );
+        let global = config(&dir);
+        assert_eq!(global["country"], "IT");
+        assert_eq!(global["pinned_teams"], serde_json::json!([pinned]));
+        assert!(global.get("hidden_teams").is_none());
+        assert_eq!(global["terms_version"], TERMS_VERSION);
+    }
+
+    #[test]
+    fn unreadable_settings_of_an_archive_leave_those_of_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        app(&dir, "it").accept_terms().unwrap();
+        let (archive, id) = app_in_archive(&dir);
+        std::fs::write(archive_config(&dir, id), "{ not json").unwrap();
+        assert!(archive.terms_seen());
+
+        archive
+            .set_pinned(Uuid::new_v4().to_string(), true)
+            .unwrap();
+
+        let aside = archive_config(&dir, id).with_file_name(UNREADABLE_CONFIG);
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "{ not json");
+        assert!(archive.terms_seen());
+    }
+
+    #[test]
+    fn an_archive_that_is_gone_or_unreadable_opens_the_default_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, id) = app_in_archive(&dir);
+        let folder = dir.path().join(layout::archive_folder(&id));
+        std::fs::write(folder.join(layout::DATABASE), "not a database ".repeat(100)).unwrap();
+
+        let unreadable = app(&dir, "it");
+        assert_eq!(unreadable.open_archive(), None);
+        assert!(unreadable.startup_notice().is_some());
+
+        std::fs::remove_dir_all(folder).unwrap();
+        let gone = app(&dir, "it");
+        assert_eq!(gone.open_archive(), None);
+        assert!(gone.startup_notice().is_none());
+        assert!(gone.choose_archive(Some(id.to_string())).is_err());
     }
 
     #[test]
