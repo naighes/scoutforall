@@ -27,15 +27,9 @@ use {
         shapes::enums::LanguageEnum,
     },
     scout4all_keys::{KeyCombination, PlayerKeysEnum, key},
-    scout4all_mobile::{Licenses, Scout4All, Terms},
+    scout4all_mobile::{Licenses, ProjectLinks, Scout4All, Terms},
     std::{path::Path, sync::Arc},
 };
-
-const REPOSITORY: &str = "https://github.com/naighes/scoutforall";
-/// the privacy policy, the text of DATA-PRIVACY
-const PRIVACY: &str = "https://scout4all.com/privacy/";
-/// the e-mail address that opens an issue on Linear, as the app's
-const REPORTS: &str = "scout4all-0fd59357fbe3@intake.linear.app";
 
 // the fields
 const LANGUAGE: usize = 0;
@@ -175,8 +169,8 @@ fn encoded(text: &str) -> String {
         .collect()
 }
 
-/// An e-mail ready to send, that opens an issue on Linear.
-pub fn report_url(s: &Strings) -> String {
+/// An e-mail ready to send to `to`.
+pub fn report_url(s: &Strings, to: &str) -> String {
     let subject = format!(
         "scout4all {}: {}",
         scout4all_mobile::version(),
@@ -184,7 +178,7 @@ pub fn report_url(s: &Strings) -> String {
     );
     let body = ui::fill(s.report_body, &[device()]);
     format!(
-        "mailto:{REPORTS}?subject={}&body={}",
+        "mailto:{to}?subject={}&body={}",
         encoded(&subject),
         encoded(&body)
     )
@@ -216,6 +210,8 @@ pub struct General {
     /// the scroll the keys asked of it, not done yet
     scroll: Option<Scroll>,
     pub error: Option<String>,
+    /// the addresses of the build
+    links: ProjectLinks,
 }
 
 impl General {
@@ -232,6 +228,7 @@ impl General {
             reading: None,
             scroll: None,
             error: None,
+            links: scout4all_mobile::project_links(),
             core,
         };
         general.build(s);
@@ -247,9 +244,10 @@ impl General {
             .unwrap_or_default();
         let seconds = self.core.video_seconds();
         let focused = self.form.focused;
+        let offered = self.core.offers_statistics_upload();
         let mut form = Form::new(
             s.general,
-            vec![
+            [
                 Field::choice(
                     s.language,
                     LanguageEnum::ALL
@@ -288,7 +286,13 @@ impl General {
                         .unwrap_or(0),
                 )
                 .hint(s.player_keys_detail),
-            ],
+            ]
+            .into_iter()
+            .enumerate()
+            // without a server for them, no choice about the statistics
+            .filter(|(i, _)| offered || *i != STATISTICS)
+            .map(|(_, field)| field)
+            .collect(),
         );
         form.plain = true;
         form.focused = focused;
@@ -302,9 +306,26 @@ impl General {
         }
     }
 
+    /// Where the field of a setting is in the form: those after the
+    /// statistics move up when there's no choice about them.
+    fn position(&self, setting: usize) -> usize {
+        match !self.core.offers_statistics_upload() && setting > STATISTICS {
+            true => setting - 1,
+            false => setting,
+        }
+    }
+
+    /// The setting of the field of the form: the other way of `position`.
+    fn setting(&self, field: usize) -> usize {
+        match !self.core.offers_statistics_upload() && field >= STATISTICS {
+            true => field + 1,
+            false => field,
+        }
+    }
+
     /// A field changed: saved at once.
     fn changed(&mut self, dir: &Path, s: &Strings, field: usize) {
-        let saved = match field {
+        let saved = match self.setting(field) {
             LANGUAGE => {
                 let language = LanguageEnum::ALL
                     .get(self.form.index(LANGUAGE))
@@ -351,8 +372,8 @@ impl General {
             }
             STEP | LEAD => {
                 let seconds = VideoSeconds {
-                    step_s: chosen_seconds(&STEP_SECONDS, self.form.index(STEP)),
-                    lead_s: chosen_seconds(&LEAD_SECONDS, self.form.index(LEAD)),
+                    step_s: chosen_seconds(&STEP_SECONDS, self.form.index(self.position(STEP))),
+                    lead_s: chosen_seconds(&LEAD_SECONDS, self.form.index(self.position(LEAD))),
                 };
                 self.core
                     .set_video_seconds(seconds)
@@ -361,7 +382,7 @@ impl General {
             }
             PLAYER_KEYS => {
                 let keys = PlayerKeysEnum::ALL
-                    .get(self.form.index(PLAYER_KEYS))
+                    .get(self.form.index(self.position(PLAYER_KEYS)))
                     .copied()
                     .unwrap_or_default();
                 save_player_keys(dir, keys, self.language).map(|()| self.player_keys = keys)
@@ -372,11 +393,16 @@ impl General {
     }
 
     fn open(&mut self, s: &Strings, link: Link) {
+        let ProjectLinks {
+            repository,
+            privacy,
+            reports,
+        } = &self.links;
         let url = match link {
-            Link::License => format!("{REPOSITORY}/blob/master/LICENSE"),
-            Link::Privacy => PRIVACY.to_string(),
-            Link::Source => REPOSITORY.to_string(),
-            Link::Report => report_url(s),
+            Link::License => format!("{repository}/blob/master/LICENSE"),
+            Link::Privacy => privacy.clone(),
+            Link::Source => repository.clone(),
+            Link::Report => report_url(s, reports),
         };
         self.error = open::that_detached(url)
             .err()
@@ -418,7 +444,7 @@ impl General {
                 self.reading = Some(Reading::Licenses(self.core.licenses()));
                 true
             }
-            (None, k) if k == key!(r) => {
+            (None, k) if k == key!(r) && !self.links.reports.is_empty() => {
                 self.open(s, Link::Report);
                 true
             }
@@ -462,7 +488,7 @@ impl General {
     pub fn hints(&self, s: &Strings) -> Vec<(String, String)> {
         match self.reading {
             Some(_) => reading_hints(s),
-            None => vec![
+            None => [
                 ("⇧⇥ ⇥".to_string(), s.page.to_string()),
                 ("↑ ↓".to_string(), String::new()),
                 (format!("← → {}", s.space), s.change.to_string()),
@@ -470,7 +496,11 @@ impl General {
                 ("l".to_string(), licenses_title(self.language)),
                 ("r".to_string(), s.report_problem.to_string()),
                 ("Esc".to_string(), s.back.to_string()),
-            ],
+            ]
+            .into_iter()
+            // no address for the reports, no key to send one
+            .filter(|(key, _)| key != "r" || !self.links.reports.is_empty())
+            .collect(),
         }
     }
 
@@ -481,8 +511,12 @@ impl General {
             Some(Reading::Licenses(licenses)) => return licenses_view(licenses, close(), c),
             None => {}
         }
-        self.form
-            .view(s, c, Message::Form, Some(about(s, self.language, c)))
+        self.form.view(
+            s,
+            c,
+            Message::Form,
+            Some(about(s, self.language, &self.links, c)),
+        )
     }
 }
 
@@ -508,7 +542,12 @@ fn licenses_title(language: LanguageEnum) -> String {
 
 /// What the app is: its version, license, data and code; the terms and how
 /// to report a problem.
-fn about<'a>(s: &'static Strings, language: LanguageEnum, c: Colors) -> Element<'a, Message> {
+fn about<'a>(
+    s: &'static Strings,
+    language: LanguageEnum,
+    links: &ProjectLinks,
+    c: Colors,
+) -> Element<'a, Message> {
     let licenses = licenses_title(language);
     let line = |label: &str, value: Element<'a, Message>| {
         column![
@@ -517,52 +556,68 @@ fn about<'a>(s: &'static Strings, language: LanguageEnum, c: Colors) -> Element<
         ]
         .spacing(4)
     };
+    let license = (!links.repository.is_empty()).then(|| {
+        line(
+            s.license,
+            ui::pill(s.license_name, false, Some(Message::Open(Link::License)), c),
+        )
+    });
+    let privacy = (!links.privacy.is_empty()).then(|| {
+        line(
+            s.data_privacy,
+            ui::pill(&links.privacy, false, Some(Message::Open(Link::Privacy)), c),
+        )
+    });
+    let source = (!links.repository.is_empty()).then(|| {
+        line(
+            s.source_code,
+            ui::pill(
+                links.repository.trim_start_matches("https://"),
+                false,
+                Some(Message::Open(Link::Source)),
+                c,
+            ),
+        )
+    });
+    let terms = line(
+        s.terms_of_use,
+        ui::pill(
+            &format!("t  {}", s.terms_of_use),
+            false,
+            Some(Message::Terms),
+            c,
+        ),
+    );
+    let third_party = line(
+        &licenses,
+        ui::pill(&format!("l  {licenses}"), false, Some(Message::Licenses), c),
+    );
+    let report = (!links.reports.is_empty()).then(|| {
+        line(
+            s.report_problem_detail,
+            ui::pill(
+                &format!("r  {}", s.report_problem),
+                true,
+                Some(Message::Open(Link::Report)),
+                c,
+            ),
+        )
+    });
     ui::panel(
         Some(s.about),
-        column![
-            line(s.version, ui::body(scout4all_mobile::version()).into()),
-            line(
-                s.license,
-                ui::pill(s.license_name, false, Some(Message::Open(Link::License)), c)
-            ),
-            line(
-                s.data_privacy,
-                ui::pill(PRIVACY, false, Some(Message::Open(Link::Privacy)), c)
-            ),
-            line(
-                s.source_code,
-                ui::pill(
-                    REPOSITORY.trim_start_matches("https://"),
-                    false,
-                    Some(Message::Open(Link::Source)),
-                    c
-                )
-            ),
-            line(
-                s.terms_of_use,
-                ui::pill(
-                    &format!("t  {}", s.terms_of_use),
-                    false,
-                    Some(Message::Terms),
-                    c
-                )
-            ),
-            line(
-                &licenses,
-                ui::pill(&format!("l  {licenses}"), false, Some(Message::Licenses), c)
-            ),
-            line(
-                s.report_problem_detail,
-                ui::pill(
-                    &format!("r  {}", s.report_problem),
-                    true,
-                    Some(Message::Open(Link::Report)),
-                    c
-                )
-            ),
-        ]
-        .spacing(14)
-        .width(Length::Fill),
+        Column::new()
+            .push(line(
+                s.version,
+                ui::body(scout4all_mobile::version()).into(),
+            ))
+            .extend(license.map(Element::from))
+            .extend(privacy.map(Element::from))
+            .extend(source.map(Element::from))
+            .push(terms)
+            .push(third_party)
+            .extend(report.map(Element::from))
+            .spacing(14)
+            .width(Length::Fill),
         c,
     )
 }
@@ -602,9 +657,12 @@ pub fn licenses_view<'a, M: 'a>(
             text(ui::capitalized(&p.purpose))
                 .size(SIZE_SMALL)
                 .color(c.muted),
-            text(format!("{} · {}", p.license, p.source))
-                .size(SIZE_SMALL)
-                .color(c.accent),
+            text(match p.source.is_empty() {
+                true => p.license.clone(),
+                false => format!("{} · {}", p.license, p.source),
+            })
+            .size(SIZE_SMALL)
+            .color(c.accent),
             container(
                 text(p.text.clone())
                     .size(SIZE_SMALL)
@@ -797,10 +855,63 @@ mod tests {
     }
 
     #[test]
+    fn without_a_server_no_choice_about_the_statistics() {
+        let s = crate::strings::strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let core = Scout4All::for_tests_without_server(
+            dir.path().to_string_lossy().into_owned(),
+            "it".into(),
+        )
+        .unwrap();
+        core.accept_terms().unwrap();
+        let mut settings = crate::settings::SettingsScreen::new(
+            core.clone(),
+            dir.path().to_path_buf(),
+            scout4all_keys::ScoutingKeys::default().normalized(),
+            LanguageEnum::It,
+            s,
+        );
+        let labels = |settings: &crate::settings::SettingsScreen| {
+            let fields = &settings.general.form.fields;
+            fields.iter().map(|f| f.label.clone()).collect::<Vec<_>>()
+        };
+        assert!(!labels(&settings).iter().any(|l| l == s.send_statistics));
+        // the settings after it still save theirs: the jump, then the lead
+        settings.key(key!(down), s);
+        settings.key(key!(down), s);
+        settings.key(key!(right), s);
+        settings.key(key!(down), s);
+        settings.key(key!(left), s);
+        assert_eq!(
+            core.video_seconds(),
+            VideoSeconds {
+                step_s: 6,
+                lead_s: 1
+            }
+        );
+        // the consent, untouched
+        assert!(core.analytics_enabled());
+    }
+
+    #[test]
+    fn what_the_build_points_nowhere_is_not_offered() {
+        let s = crate::strings::strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let core =
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "it".into()).unwrap();
+        let mut general = General::new(core, LanguageEnum::It, Default::default(), s);
+        let offers_a_report = |general: &General| general.hints(s).iter().any(|(k, _)| k == "r");
+        general.links = ProjectLinks::default();
+        assert!(!offers_a_report(&general));
+        general.links.reports = "help@example.org".into();
+        assert!(offers_a_report(&general));
+    }
+
+    #[test]
     fn the_report_is_an_e_mail_ready_to_send() {
         let s = crate::strings::strings(LanguageEnum::It);
-        let url = report_url(s);
-        assert!(url.starts_with(&format!("mailto:{REPORTS}?subject=scout4all%20")));
+        let url = report_url(s, "help@example.org");
+        assert!(url.starts_with("mailto:help@example.org?subject=scout4all%20"));
         assert!(url.contains("Problema%20nell%27app%20desktop"));
         assert!(!url.contains(' '));
         assert!(!url.contains('\n'));

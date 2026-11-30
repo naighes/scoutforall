@@ -51,6 +51,18 @@ pub fn is_database_file(name: &str) -> bool {
 /// The matches waiting to be uploaded.
 pub const UPLOAD_QUEUE: &str = UPLOAD_QUEUE_FILE_NAME;
 
+/// The archives beside the default one (`local_archives`): hidden, so not
+/// a team to the versions before them.
+pub const ARCHIVES: &str = ".archives";
+
+pub fn archive_folder(archive_id: &Uuid) -> String {
+    format!("{ARCHIVES}/{archive_id}")
+}
+
+pub fn archive_descriptor(archive_id: &Uuid) -> String {
+    format!("{}/archive.json", archive_folder(archive_id))
+}
+
 pub fn team_folder(team_id: &Uuid) -> String {
     team_id.to_string()
 }

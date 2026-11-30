@@ -6,7 +6,7 @@ usable with a mouse or other devices too. The data you collect let you check sta
 analyze performance, during and after the match: side-out and break point, rotations,
 distribution, zones and trends over the season.
 
-It runs on **Windows, macOS and Linux**; an **Android** app is in testing.
+It runs on **Windows, macOS and Linux**, and on **Android** from [Google Play](https://play.google.com/store/apps/details?id=io.github.naighes.scout4all).
 
 🌐 [Website and downloads](https://scout4all.com/)
 
@@ -51,11 +51,15 @@ cargo run --release --package scout4all-desktop
 cargo test --workspace
 ```
 
+To build your own version, with your addresses and your server or none, see
+[docs/your-own-build.md](docs/your-own-build.md).
+
 The repository:
 
 | folder | what it is |
 | --- | --- |
 | `core/` | the domain, independent of the user interface: lineup, replay of the events, statistics, PDF report, persistence |
+| `docs/` | the [documentation](docs/README.md) for who builds or forks the project |
 | `desktop/` | the desktop app (Windows, macOS, Linux), written with [iced](https://iced.rs/) |
 | `keys/` | the keys of the scouting, shared by the apps with a keyboard |
 | `mobile/` | the bindings of the core for the native apps, generated with [UniFFI](https://mozilla.github.io/uniffi-rs/) |
@@ -76,7 +80,7 @@ Each one says at its top what it does, its options and what it needs.
 | `scripts/clean-target.sh` | takes the stale build artifacts out of `target/`, which cargo never does and which grows into hundreds of GB: lists what would go and how much, `--apply` removes it, `--days N` sets what is stale (default 7 days), `--all` is `cargo clean`; the next build recompiles what was removed |
 | `scripts/release.sh` | releases the next version (`major`, `minor` or `patch`) from master: bump, commit, tag, push |
 | `scripts/generate_screenshots.py` | the screenshots (and the video) of the desktop app for the site, in every language |
-| `scripts/generate_phone_screenshots.py` | the screenshots of the Play listing, in every language, from the phone connected with USB debugging |
+| `scripts/generate_phone_screenshots.py` | the screenshots of the Play listing, in every language, from the phone connected with USB debugging; with `--site` also the phone of the site (captures and a rally recorded) |
 | `scripts/country_names.py` | writes `core/src/shapes/country_names.rs`, the names of the countries in the languages of the app, from the CLDR data |
 
 ## contributing

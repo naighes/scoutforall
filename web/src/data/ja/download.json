@@ -1,9 +1,9 @@
 {
   "version": "バージョン",
-  "other_systems": "別のパソコンを使っていますか？",
-  "hide_other_systems": "ほかのパソコンを隠す",
+  "other_systems": "別のデバイスをお使いですか？",
+  "hide_other_systems": "ほかのデバイスを隠す",
   "all_versions": "ほかのバージョン（上級者向け）",
-  "phone": "Scout4All はパソコンで動作します。このページを PC または Mac で開いてください。",
+  "ios": "iPhone・iPad版はまだありません。パソコンかAndroidでScout4Allをお使いください。",
   "platforms": {
     "windows": {
       "title": "Windows",
@@ -32,6 +32,13 @@
       },
       "help_title": "起動するには？",
       "help": "アーカイブを展開し、<code>./scout4all</code> を実行してください。アプリがウィンドウで開きます。"
+    },
+    "android": {
+      "title": "Android",
+      "requirements": "Android 9以降、スマートフォンとタブレット",
+      "store": "Google Play で手に入れよう",
+      "help_title": "見つかりませんか？",
+      "help": "Playストアで<strong>scout4all</strong>を検索するか、スマートフォンでこのページを開いてバッジをタップしてください。"
     }
   }
 }

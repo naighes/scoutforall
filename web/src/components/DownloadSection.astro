@@ -2,7 +2,7 @@
 
 import { downloadUrl, latestRelease, releasesUrl, resolveAsset } from "../lib/release.js"
 
-const { title, download, labels } = Astro.props
+const { title, download, labels, lang } = Astro.props
 
 const release = await latestRelease()
 
@@ -18,11 +18,12 @@ const meta = asset => [
   <!-- Header -->
   { title && <h2 class="bs-h2 text-center">{ title }</h2>}
 
-  <!-- shown on phones and tablets only -->
-  <p class="mt-6 text-center text-bs-foreground-dark" data-phone hidden>{ labels.phone }</p>
+  <!-- shown on iPhone and iPad only, where there is no app yet -->
+  <p class="mt-6 text-center text-bs-foreground-dark" data-ios hidden>{ labels.ios }</p>
 
-  <!-- Platforms: the one of the visitor comes first, the others behind a button -->
-  <ul class="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6 data-[detected]:lg:grid-cols-1 data-[detected]:max-w-xl data-[detected]:mx-auto" data-platforms>
+  <!-- Platforms: the ones of the visitor come first, the others behind a button.
+       On a computer: its system and Android; on Android: the store alone. -->
+  <ul class="mt-8 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 data-[detected]:mx-auto data-[detected=computer]:xl:grid-cols-2 data-[detected=computer]:max-w-4xl data-[detected=android]:md:grid-cols-1 data-[detected=android]:xl:grid-cols-1 data-[detected=android]:max-w-xl" data-platforms>
 
     { download.map( platform => {
       const text = labels.platforms[platform.id]
@@ -36,6 +37,18 @@ const meta = asset => [
 
           <p class="text-bs-foreground-dark">{ text.requirements }</p>
 
+          { platform.store && (
+            <a href={ platform.store } class="self-center" data-goatcounter-click="play-store-download" data-store>
+              <img
+                height="250"
+                width="646"
+                src={ `/content-images/google-play/${lang}.png` }
+                alt={ text.store }
+                class="h-20 w-auto" />
+            </a>
+          )}
+
+          { platform.files && (
           <div class="flex flex-col gap-4">
             { platform.files.map( file => {
               const asset = resolveAsset(release, file)
@@ -52,6 +65,7 @@ const meta = asset => [
               )
             })}
           </div>
+          )}
 
           <details class="text-left mt-auto">
             <summary class="cursor-pointer text-center text-bs-foreground-dark hover:text-bs-foreground-light">{ text.help_title }</summary>
@@ -81,33 +95,39 @@ const meta = asset => [
 </section>
 
 <script>
+  import { isIos } from "../lib/device.js"
+
   // without javascript, or on an unknown system, every platform stays visible
   const section = document.querySelector("[data-download]")
   const list = section.querySelector("[data-platforms]")
   const toggle = section.querySelector("[data-other-systems]")
 
   const ua = navigator.userAgent
-  const touchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
-  const phone = /Android|iPhone|iPad|iPod/.test(ua) || touchMac
+  const ios = isIos()
   const os =
-    phone ? null :
+    ios ? null :
+    /Android/.test(ua) ? "android" :
     /Windows/.test(ua) ? "windows" :
     /Mac/.test(ua) ? "macos" :
     /Linux|X11|CrOS/.test(ua) ? "linux" :
     null
 
-  section.querySelector("[data-phone]").hidden = !phone
+  section.querySelector("[data-ios]").hidden = !ios
 
-  const mine = os && list.querySelector(`[data-platform="${os}"]`)
-  if (mine) {
-    const others = [...list.children].filter(item => item !== mine)
+  // a coach scouts on the computer and on the phone: a computer shows Android too
+  const detected = os === "android" ? "android" : "computer"
+  const mine = os && [os, ...(detected === "computer" ? ["android"] : [])]
+    .map(id => list.querySelector(`[data-platform="${id}"]`))
+    .filter(Boolean)
+  if (mine?.length) {
+    const others = [...list.children].filter(item => !mine.includes(item))
     const showOthers = show => {
       others.forEach(item => item.hidden = !show)
       toggle.setAttribute("aria-expanded", String(show))
       toggle.textContent = show ? toggle.dataset.hideLabel : toggle.dataset.showLabel
-      list.toggleAttribute("data-detected", !show)
+      show ? list.removeAttribute("data-detected") : list.setAttribute("data-detected", detected)
     }
-    list.prepend(mine)
+    list.prepend(...mine)
     showOthers(false)
     toggle.hidden = false
     toggle.addEventListener("click", () => showOthers(toggle.getAttribute("aria-expanded") !== "true"))

@@ -74,7 +74,7 @@ private fun Part(part: ThirdPartyLicense) = Column(verticalArrangement = Arrange
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(
-        "${part.license} · ${part.source}",
+        listOf(part.license, part.source).filter { it.isNotEmpty() }.joinToString(" · "),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,
     )

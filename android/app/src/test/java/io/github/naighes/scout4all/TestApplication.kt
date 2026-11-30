@@ -2,6 +2,7 @@ package io.github.naighes.scout4all
 
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.naighes.scout4all.core.Clock
+import io.github.naighes.scout4all.core.ProjectLinks
 import io.github.naighes.scout4all.core.Scout4All
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -19,13 +20,17 @@ import java.time.ZoneOffset
  * stays. Without the example team: the tests start from the data they
  * write. Without the log of the core: it is one for the JVM, each test
  * would move it into its own data. */
-class TestApplication : Scout4AllApplication() {
+open class TestApplication : Scout4AllApplication() {
     // never the system's: a test may stop it (the core asks this one too)
     override var clock: Clock = TestClock()
 
     override val coreDispatcher: CoroutineDispatcher get() = Dispatchers.Main.immediate
 
     var startedAgain = 0
+
+    // whatever the core of the tests was built with
+    override val links: ProjectLinks
+        get() = ProjectLinks("https://example.org/scout", "https://example.org/privacy/", "help@example.org")
 
     override fun addExampleTeam(core: Scout4All) {}
 
@@ -42,6 +47,14 @@ class TestApplication : Scout4AllApplication() {
         WorkManagerTestInitHelper.initializeTestWorkManager(this)
         super.onCreate()
     }
+}
+
+/** The app built with nothing: no server, no address. */
+class BareApplication : TestApplication() {
+    override val links: ProjectLinks get() = ProjectLinks("", "", "")
+
+    override fun openCore(dataDir: String, language: String, clock: Clock): Scout4All =
+        Scout4All.withoutServer(dataDir, language, clock)
 }
 
 /** Where the clock of the tests starts: noon of a Thursday, the same day as

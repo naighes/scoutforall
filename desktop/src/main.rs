@@ -408,6 +408,43 @@ impl shots::Open {
 }
 
 impl App {
+    /// The app on `core`, its home on screen: what `load` reads, without
+    /// the data folder of the user (the tests make their own).
+    fn on(
+        core: Arc<Scout4All>,
+        dir: PathBuf,
+        language: LanguageEnum,
+        keys: ScoutingKeys,
+        theme: Option<bool>,
+    ) -> App {
+        let home = HomeScreen::new(&core, Home::default());
+        App {
+            core,
+            dir,
+            language,
+            keys,
+            settings: None,
+            strings: strings::strings(language),
+            theme,
+            system_dark: true,
+            screen: Screen::Home(Box::new(home)),
+            error: None,
+            notice: None,
+            importing: None,
+            sharing: None,
+            terms: None,
+            focused: None,
+            update: Update::None,
+            video_window: None,
+            preview_asked: false,
+            preview_window: None,
+            recording_preview: live::preview::Preview::default(),
+            recorder: None,
+            recorder_status: None,
+            parked: None,
+        }
+    }
+
     /// Reads the configuration and the data: on a thread, the splash on
     /// screen meanwhile. `quiet` for the screenshots: nothing sent, no
     /// terms over the screens.
@@ -440,32 +477,11 @@ impl App {
                 Err(_) => std::process::exit(1),
             },
         };
-        let home = HomeScreen::new(&core, Home::default());
+        // the screenshots always dark, whatever was chosen
+        let theme = if quiet { None } else { theme };
         let mut app = App {
-            core,
-            dir,
-            language,
-            keys,
-            settings: None,
-            strings,
-            // the screenshots always dark, whatever was chosen
-            theme: if quiet { None } else { theme },
-            system_dark: true,
-            screen: Screen::Home(Box::new(home)),
             error,
-            notice: None,
-            importing: None,
-            sharing: None,
-            terms: None,
-            focused: None,
-            update: Update::None,
-            video_window: None,
-            preview_asked: false,
-            preview_window: None,
-            recording_preview: live::preview::Preview::default(),
-            recorder: None,
-            recorder_status: None,
-            parked: None,
+            ..App::on(core, dir, language, keys, theme)
         };
         // the recordings cut short last time (the app closed while
         // recording): made videos of their matches
@@ -667,7 +683,7 @@ impl App {
                     heading,
                     name,
                     content: transfer::Content::File(path),
-                    contacts: None,
+                    archive: None,
                 });
             }
             Go::PickVideo => {
@@ -764,15 +780,17 @@ impl App {
         };
         match transfer::archive(&self.core, &export) {
             Ok((name, bytes)) => {
-                let contacts = export.is_archive().then(|| transfer::ContactsChoice {
-                    included: self.core.archive_contacts(),
+                let archive = export.is_archive().then(|| transfer::ArchiveChoice {
+                    contacts: self.core.archive_contacts(),
+                    matches: matches!(export, transfer::Export::Team(_))
+                        .then(|| self.core.archive_matches()),
                     export,
                 });
                 self.offer(transfer::Sharing {
                     heading: heading.to_string(),
                     name,
                     content: transfer::Content::Bytes(Arc::new(bytes)),
-                    contacts,
+                    archive,
                 })
             }
             Err(e) => {
@@ -786,7 +804,7 @@ impl App {
     /// has no sheet to share with, saved at once when there's nothing else
     /// to choose.
     fn offer(&mut self, sharing: transfer::Sharing) -> Task<Message> {
-        match share::NATIVE || sharing.contacts.is_some() {
+        match share::NATIVE || sharing.archive.is_some() {
             true => {
                 self.sharing = Some(sharing);
                 Task::none()
@@ -795,23 +813,30 @@ impl App {
         }
     }
 
-    /// The archive made again with the contacts taken in or left out, the
-    /// choice remembered.
-    fn choose_contacts(&mut self, sharing: transfer::Sharing) {
-        let Some(choice) = sharing.contacts else {
+    /// The archive made again with what `change` takes in or leaves out,
+    /// the choice remembered.
+    fn choose(
+        &mut self,
+        sharing: transfer::Sharing,
+        change: impl FnOnce(transfer::ArchiveChoice) -> transfer::ArchiveChoice,
+    ) {
+        let Some(choice) = sharing.archive.map(change) else {
             return;
         };
-        let included = !choice.included;
         let made = self
             .core
-            .set_archive_contacts(included)
+            .set_archive_contacts(choice.contacts)
+            .and_then(|()| match choice.matches {
+                Some(included) => self.core.set_archive_matches(included),
+                None => Ok(()),
+            })
             .and_then(|()| transfer::archive(&self.core, &choice.export));
         match made {
             Ok((name, bytes)) => {
                 self.sharing = Some(transfer::Sharing {
                     name,
                     content: transfer::Content::Bytes(Arc::new(bytes)),
-                    contacts: Some(transfer::ContactsChoice { included, ..choice }),
+                    archive: Some(choice),
                     ..sharing
                 })
             }
@@ -829,7 +854,17 @@ impl App {
             transfer::ShareMessage::Cancel => Task::none(),
             transfer::ShareMessage::Save => save(sharing),
             transfer::ShareMessage::Contacts => {
-                self.choose_contacts(sharing);
+                self.choose(sharing, |choice| transfer::ArchiveChoice {
+                    contacts: !choice.contacts,
+                    ..choice
+                });
+                Task::none()
+            }
+            transfer::ShareMessage::Matches => {
+                self.choose(sharing, |choice| transfer::ArchiveChoice {
+                    matches: choice.matches.map(|included| !included),
+                    ..choice
+                });
                 Task::none()
             }
             transfer::ShareMessage::Share => match match &sharing.content {
@@ -1007,8 +1042,9 @@ impl App {
         }
         let accept = matches!(message, Message::AcceptTerms)
             || matches!(message, Message::Key(ck) if *ck == scout4all_keys::key!(enter));
-        let toggle = matches!(message, Message::ToggleStatistics)
-            || matches!(message, Message::Key(ck) if *ck == scout4all_keys::key!(space));
+        let toggle = self.core.offers_statistics_upload()
+            && (matches!(message, Message::ToggleStatistics)
+                || matches!(message, Message::Key(ck) if *ck == scout4all_keys::key!(space)));
         match (accept, toggle, message) {
             (true, _, _) => {
                 // not saved: shown again at the next start, as the TUI
@@ -1835,9 +1871,10 @@ impl App {
     fn terms_view<'a>(&'a self, terms: &'a scout4all_mobile::Terms) -> Element<'a, Message> {
         let s = self.strings;
         let c = self.colors();
-        let on = self.core.analytics_enabled();
-        let below = column![
-            ui::list_row(
+        // without a server for them, no choice about the statistics
+        let statistics = self.core.offers_statistics_upload().then(|| {
+            let on = self.core.analytics_enabled();
+            Element::from(ui::list_row(
                 iced::widget::row![
                     ui::body(match on {
                         true => "■",
@@ -1857,26 +1894,30 @@ impl App {
                 false,
                 Some(Message::ToggleStatistics),
                 c,
-            ),
-            ui::answers(
+            ))
+        });
+        let below = iced::widget::Column::new()
+            .extend(statistics)
+            .push(ui::answers(
                 None,
                 theme::icons::CHECK,
                 s.accept_terms,
                 Some(Message::AcceptTerms),
                 c,
-            ),
-        ]
-        .spacing(14);
+            ))
+            .spacing(14);
         general::terms_view(terms, Some(below.into()), c)
     }
 
     fn terms_hints(&self) -> Vec<(String, String)> {
         let s = self.strings;
         let mut hints = general::scrolling_hints();
-        hints.extend([
-            (s.space.to_string(), s.send_statistics.to_string()),
-            ("Enter".to_string(), s.accept_terms.to_string()),
-        ]);
+        let statistics = self
+            .core
+            .offers_statistics_upload()
+            .then(|| (s.space.to_string(), s.send_statistics.to_string()));
+        hints.extend(statistics);
+        hints.push(("Enter".to_string(), s.accept_terms.to_string()));
         hints
     }
 
@@ -2434,5 +2475,62 @@ mod tests {
             training_go("team", training::screen::Outcome::Venues),
             Go::Venues(Some(t)) if t == "team"
         ));
+    }
+
+    /// The app on the data of `dir`, its terms of use on screen.
+    fn over_the_terms(dir: &tempfile::TempDir, core: Arc<Scout4All>) -> App {
+        let mut app = App::on(
+            core,
+            dir.path().to_path_buf(),
+            LanguageEnum::It,
+            ScoutingKeys::default().normalized(),
+            None,
+        );
+        app.terms = Some(app.core.terms());
+        app
+    }
+
+    fn path(dir: &tempfile::TempDir) -> String {
+        dir.path().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn on_the_terms_space_turns_the_statistics_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Scout4All::for_tests(path(&dir), "it".into()).unwrap();
+        let mut app = over_the_terms(&dir, core);
+        let s = app.strings;
+        assert!(
+            app.terms_hints()
+                .iter()
+                .any(|(_, h)| h == s.send_statistics)
+        );
+        assert!(app.core.analytics_enabled());
+
+        assert!(app.on_terms(&Message::Key(scout4all_keys::key!(space))));
+
+        assert!(!app.core.analytics_enabled());
+        assert!(app.terms.is_some());
+    }
+
+    #[test]
+    fn without_a_server_the_terms_offer_no_choice_about_the_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Scout4All::for_tests_without_server(path(&dir), "it".into()).unwrap();
+        let mut app = over_the_terms(&dir, core);
+        let s = app.strings;
+        let hints = app.terms_hints();
+        assert!(!hints.iter().any(|(_, h)| h == s.send_statistics));
+        assert!(hints.iter().any(|(_, h)| h == s.accept_terms));
+
+        app.on_terms(&Message::Key(scout4all_keys::key!(space)));
+        app.on_terms(&Message::ToggleStatistics);
+
+        // the consent untouched, the terms still to accept
+        assert!(app.core.analytics_enabled());
+        assert!(app.terms.is_some());
+        app.on_terms(&Message::Key(scout4all_keys::key!(enter)));
+        assert!(app.terms.is_none());
+        assert!(app.core.terms_seen());
     }
 }

@@ -23,6 +23,15 @@ val workspaceVersionCode: Int = workspaceVersion.split('.').map { it.toInt() }
     .also { parts -> if (parts.drop(1).any { it > 99 }) throw GradleException("$workspaceVersion: minor and patch must stay below 100") }
     .fold(0) { code, part -> code * 100 + part }
 
+/** A value of the `.env` at the root of the workspace, as `core/build.rs`
+ * reads it. */
+fun dotEnv(name: String): String? = rootProject.layout.projectDirectory.file("../.env").asFile
+    .takeIf { it.exists() }
+    ?.readLines()
+    ?.map { it.trim() }
+    ?.firstOrNull { it.substringBefore('=').trim() == name }
+    ?.substringAfter('=', "")?.trim()?.trim('"', '\'')
+
 /** The upload key, never in git: from the environment (the CI) or from
  * local.properties on this machine. Play re-signs the app with the key of
  * the app (Play App Signing): this one only proves who uploaded it. */
@@ -45,7 +54,10 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "io.github.naighes.scout4all"
+        // another one for who publishes their own build, from the environment
+        // or the `.env` of the core; the namespace of the code stays
+        applicationId = (System.getenv("SCOUT4ALL_APPLICATION_ID") ?: dotEnv("SCOUT4ALL_APPLICATION_ID"))
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: "io.github.naighes.scout4all"
         minSdk = 28
         targetSdk = 37
         versionCode = workspaceVersionCode
@@ -225,6 +237,7 @@ val uniffiBindgen = tasks.register<UniffiBindgen>("uniffiBindgen") {
  * are the ones of `permissions.txt`: a new one is a choice (the terms,
  * DATA-PRIVACY, the data safety of Play), not a side effect. */
 abstract class VerifyPermissions : DefaultTask() {
+    @get:Input abstract val applicationId: Property<String>
     @get:InputFile abstract val manifest: RegularFileProperty
     @get:InputFile abstract val allowed: RegularFileProperty
     @get:OutputFile abstract val checked: RegularFileProperty
@@ -240,6 +253,7 @@ abstract class VerifyPermissions : DefaultTask() {
             .toSortedSet()
         val listed = allowed.get().asFile.readLines()
             .map { it.substringBefore('#').trim() }
+            .map { it.replace("\${applicationId}", applicationId.get()) }
             .filter { it.isNotEmpty() }
             .toSortedSet()
         val added = declared - listed
@@ -262,6 +276,10 @@ if (uploadKey.isNotEmpty() && uploadKey.size < 4) {
 tasks.withType<Test>().configureEach {
     dependsOn(uniffiBindgen)
     systemProperty("jna.library.path", workspaceDir.dir("target/debug").asFile.path)
+    // the core has a server that takes the statistics, at an address where
+    // nothing listens, whatever the environment it was built in: the
+    // `server_addons::NOWHERE` of the core
+    environment("ANALYTICS_UPLOAD_URL", "http://127.0.0.1:9/sign")
     // `-Pshots=<folder>`: the layout tests save the screens there
     systemProperty("shots", providers.gradleProperty("shots").getOrElse(""))
     // Robolectric reaches into the file descriptors of the JDK
@@ -338,6 +356,7 @@ androidComponents {
         val verify = tasks.register<VerifyPermissions>("verify${name}Permissions") {
             manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
             allowed.set(layout.projectDirectory.file("permissions.txt"))
+            applicationId.set(variant.applicationId)
             checked.set(layout.buildDirectory.file("permissions/${variant.name}.txt"))
         }
         // before any apk or bundle, installed or published

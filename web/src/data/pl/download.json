@@ -1,9 +1,9 @@
 {
   "version": "Wersja",
-  "other_systems": "Używasz innego komputera?",
-  "hide_other_systems": "Ukryj pozostałe komputery",
+  "other_systems": "Używasz innego urządzenia?",
+  "hide_other_systems": "Ukryj pozostałe urządzenia",
   "all_versions": "Inne wersje (dla zaawansowanych)",
-  "phone": "Scout4All działa na komputerach: otwórz tę stronę na swoim PC lub Macu.",
+  "ios": "Aplikacji na iPhone'a i iPada jeszcze nie ma: używaj Scout4All na komputerze lub na Androidzie.",
   "platforms": {
     "windows": {
       "title": "Windows",
@@ -32,6 +32,13 @@
       },
       "help_title": "Jak go uruchomić?",
       "help": "Rozpakuj archiwum i uruchom <code>./scout4all</code>: aplikacja otworzy się w oknie."
+    },
+    "android": {
+      "title": "Android",
+      "requirements": "Android 9 lub nowszy, telefony i tablety",
+      "store": "Pobierz z Google Play",
+      "help_title": "Nie możesz znaleźć?",
+      "help": "Wyszukaj <strong>scout4all</strong> w Sklepie Play albo otwórz tę stronę na telefonie i dotknij plakietki."
     }
   }
 }

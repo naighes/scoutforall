@@ -463,7 +463,9 @@ private fun PanicDialog(app: Scout4AllApplication) {
         title = { Text(stringResource(R.string.panic_title)) },
         text = { Text(stringResource(R.string.panic_text)) },
         dismissButton = {
-            TextButton(onClick = { opened(context.report(title, body)) }) { Text(stringResource(R.string.report)) }
+            if (app.links.reports.isNotEmpty()) {
+                TextButton(onClick = { opened(context.report(title, body)) }) { Text(stringResource(R.string.report)) }
+            }
         },
         confirmButton = {
             TextButton(onClick = app::startAgain) { Text(stringResource(R.string.start_again)) }
@@ -482,6 +484,7 @@ private fun CrashDialog(app: Scout4AllApplication) {
     // kept once the crash is forgotten
     val opened = noAppDialog()
     val crash = app.crashed.collectAsState().value ?: return
+    if (app.links.reports.isEmpty()) return
     val context = LocalContext.current
     val title = stringResource(R.string.crash_report_title)
     val body = stringResource(R.string.crash_report_body, crash)

@@ -3,6 +3,7 @@
 // the app, on alternating sides
 import { Image } from 'astro:assets'
 import AppWindow from './AppWindow.astro'
+import PhoneFrame from './PhoneFrame.astro'
 import Check from '../assets/theme-images/icon-check.svg'
 
 const { features, title, lang } = Astro.props
@@ -10,6 +11,21 @@ const { features, title, lang } = Astro.props
 // the captures, taken in each language (src/assets/screens/<lang>/<name>.webp)
 const screens = import.meta.glob('../assets/screens/*/*.webp', { eager: true, import: 'default' })
 const screen = name => screens[`../assets/screens/${lang}/${name}.webp`] ?? screens[`../assets/screens/en/${name}.webp`]
+
+// the same screen of the Android app, lying over the desktop one, where the
+// phone has it (captures from scripts/generate_phone_screenshots.py)
+const phones = {
+  scouting: 'phone-evaluation',
+  statistics: 'phone-detail',
+  video: 'phone-video',
+  analysis: 'phone-analysis',
+  training: 'phone-training',
+  teams: 'phone-home',
+}
+// a rally scouted on the phone, in a loop and without sound, in place of the
+// capture (it stays as the poster for whoever asked for no motion)
+const phoneVideos = { scouting: 'phone-scouting' }
+const media = `/media/${lang}`
 ---
 
 <section id="features" class="bs-container bs-mt-lg">
@@ -34,7 +50,12 @@ const screen = name => screens[`../assets/screens/${lang}/${name}.webp`] ?? scre
           </ul>
         </div>
 
-        <div class:list={[ 'lg:col-span-8', i % 2 === 1 && 'lg:order-1' ]}>
+        <div class:list={[
+          'lg:col-span-8 relative',
+          // room below for the phone hanging out of the window
+          phones[item.id] && 'pb-[30%] lg:pb-[12%]',
+          i % 2 === 1 && 'lg:order-1',
+        ]}>
           <AppWindow>
             <Image
               src={ screen(item.image) }
@@ -47,6 +68,42 @@ const screen = name => screens[`../assets/screens/${lang}/${name}.webp`] ?? scre
               loading="lazy"
             />
           </AppWindow>
+          { phones[item.id] && (
+            // on the outer side of the window, inside the page: it hangs
+            // below the window, never out of the sides. Leaning on the
+            // window a little; straight under the pointer, to be read, and
+            // for whoever asked for no motion.
+            <PhoneFrame class:list={[
+              'absolute bottom-0 w-[32%] lg:w-[28%]',
+              'transition-transform duration-300 ease-out hover:rotate-0 motion-reduce:rotate-0 motion-reduce:transition-none',
+              i % 2 === 1 ? 'left-[3%] rotate-3' : 'right-[3%] -rotate-3',
+            ]}>
+              { phoneVideos[item.id] ? (
+                <video
+                  class="block w-full h-auto"
+                  autoplay muted loop playsinline
+                  preload="metadata"
+                  width="540" height="1080"
+                  poster={ `${media}/${phoneVideos[item.id]}-poster.jpg` }
+                  aria-hidden="true"
+                >
+                  <source src={ `${media}/${phoneVideos[item.id]}.webm` } type="video/webm" />
+                  <source src={ `${media}/${phoneVideos[item.id]}.mp4` } type="video/mp4" />
+                </video>
+              ) : (
+                <Image
+                  src={ screen(phones[item.id]) }
+                  alt=""
+                  widths={[ 240, 360, 480, 720 ]}
+                  sizes="(min-width: 1024px) 18vw, 32vw"
+                  format="webp"
+                  quality={ 85 }
+                  class="block w-full h-auto"
+                  loading="lazy"
+                />
+              )}
+            </PhoneFrame>
+          )}
         </div>
 
       </article>

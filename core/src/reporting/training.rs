@@ -1,6 +1,7 @@
 //! The sheets of the training: the sheet of a session and the plan of a
 //! microcycle, laid out by `training.typ`. Pure: the caller reads the data.
 
+use crate::build_config::WEBSITE;
 use crate::localization::Labels;
 use crate::reporting::logo::Logo;
 use crate::training::cycles::Cycle;
@@ -12,6 +13,7 @@ use serde::Serialize;
 #[derive(Debug, Serialize)]
 pub struct SheetLabels {
     pub created_with: &'static str,
+    pub website: &'static str,
     pub season: &'static str,
     pub objectives: &'static str,
     pub activities: &'static str,
@@ -109,6 +111,7 @@ impl Context<'_> {
 fn sheet_labels(labels: &Labels) -> SheetLabels {
     SheetLabels {
         created_with: labels.created_with,
+        website: WEBSITE,
         season: labels.sheet_season,
         objectives: labels.sheet_objectives,
         activities: labels.sheet_activities,

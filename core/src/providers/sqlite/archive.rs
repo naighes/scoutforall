@@ -619,7 +619,8 @@ pub fn manifest(archive: &[u8]) -> Option<Manifest> {
 /// it.
 #[derive(Debug)]
 pub enum Preview {
-    Team(TeamEntry),
+    /// a team, with how many of its matches
+    Team(TeamEntry, usize),
     Match(Box<MatchPreview>),
     /// the training of a team
     Training(TrainingPreview),
@@ -652,7 +653,10 @@ pub fn preview(
     let missing = || not_found(&format!("{:?} {}", manifest.kind, manifest.id));
     let preview = staged.read(|tx| match (manifest.kind, manifest.contents) {
         (Kind::Team, Some(Contents::Training)) => training_archive::preview(tx, &manifest.id),
-        (Kind::Team, None) => read_team(tx, &manifest.id).map(Preview::Team),
+        (Kind::Team, None) => Ok(Preview::Team(
+            read_team(tx, &manifest.id)?,
+            matches_of(tx, manifest.id)?,
+        )),
         (Kind::Match, _) => {
             let rows = match_rows(tx, manifest.id)?.ok_or_else(missing)?;
             let team = read_team(tx, &rows.row.team_a)?;
@@ -665,12 +669,23 @@ pub fn preview(
         }
     })?;
     let team = match &preview {
-        Preview::Team(team) => team,
+        Preview::Team(team, _) => team,
         Preview::Match(m) => &m.team,
         Preview::Training(t) => &t.team,
     };
     let logo = crate::assets::team_logo(&staged, &team.id.to_string())?;
     Ok((preview, logo.map(|image| image.data)))
+}
+
+/// How many matches the team plays, as A or as B.
+fn matches_of(tx: &Connection, team: Uuid) -> Result<usize, AppError> {
+    tx.query_row(
+        "SELECT count(*) FROM matches WHERE deleted = 0 AND (team_a = ?1 OR team_b = ?1)",
+        [Sql(team)],
+        |row| row.get::<_, i64>(0),
+    )
+    .map_err(sqlite)
+    .map(|count| usize::try_from(count).unwrap_or_default())
 }
 
 /// Adds what the archive holds that isn't here: see the module.

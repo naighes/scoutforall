@@ -1218,7 +1218,7 @@ pub(crate) mod tests {
                 )
                 .unwrap();
                 match preview(&archive, &en()).unwrap().0 {
-                    Preview::Team(previewed) => assert_eq!(previewed, team, "{version}"),
+                    Preview::Team(previewed, _) => assert_eq!(previewed, team, "{version}"),
                     other => panic!("{version}: {other:?}"),
                 }
                 for m in matches {

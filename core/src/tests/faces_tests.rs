@@ -5,7 +5,7 @@
 #[cfg(test)]
 mod tests {
     use crate::{
-        assets::PHOTO_SIDE,
+        assets::{PHOTO_SIDE, decode_image},
         faces::{PhotoError, Square, crop_face, crop_square, mask_in, mask_of},
     };
     use image::{
@@ -28,6 +28,70 @@ mod tests {
         assert!(image.width() <= 100, "the crop is inside the photo");
         assert!(image.get_pixel(image.width() / 2, image.height() / 2)[3] > 0);
         assert!(image.pixels().any(|pixel| pixel[3] == 0));
+    }
+
+    /// `image` as a JPEG whose EXIF says how to turn it to see it upright.
+    fn jpeg_with_orientation(image: &DynamicImage, orientation: u8) -> Vec<u8> {
+        let mut bytes = Cursor::new(Vec::new());
+        image.write_to(&mut bytes, ImageFormat::Jpeg).unwrap();
+        let jpeg = bytes.into_inner();
+        // an APP1 segment right after the start of the image: a little
+        // endian TIFF with the one tag of the orientation
+        let exif = [
+            &[0xFF, 0xE1, 0x00, 0x22][..],
+            b"Exif\0\0",
+            b"II\x2A\0\x08\0\0\0",
+            &[0x01, 0x00],
+            &[0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00],
+            &[orientation, 0x00, 0x00, 0x00],
+            &[0x00, 0x00, 0x00, 0x00],
+        ]
+        .concat();
+        [&jpeg[..2], &exif, &jpeg[2..]].concat()
+    }
+
+    #[test]
+    fn a_photo_the_camera_stored_turned_is_seen_upright() {
+        // as the camera of a phone held upright: the pixels lie on a side
+        // or upside down, the EXIF says how to turn them
+        let upright = image::load_from_memory(ONE_FACE).unwrap();
+        for (orientation, stored) in [
+            (3, upright.rotate180()),
+            (6, upright.rotate270()),
+            (8, upright.rotate90()),
+        ] {
+            let cropped = crop_face(&jpeg_with_orientation(&stored, orientation));
+            assert!(cropped.is_ok(), "orientation {orientation}: {cropped:?}");
+        }
+    }
+
+    #[test]
+    fn a_photo_is_turned_as_its_exif_says() {
+        // wider than tall, red on the left, blue on the right
+        let upright = DynamicImage::ImageRgb8(RgbImage::from_fn(40, 20, |x, _| match x < 20 {
+            true => Rgb([255, 0, 0]),
+            false => Rgb([0, 0, 255]),
+        }));
+        for (orientation, stored) in [
+            (1, upright.clone()),
+            (3, upright.rotate180()),
+            (6, upright.rotate270()),
+            (8, upright.rotate90()),
+        ] {
+            let seen = decode_image(&jpeg_with_orientation(&stored, orientation))
+                .unwrap()
+                .to_rgb8();
+            assert_eq!(seen.dimensions(), (40, 20), "orientation {orientation}");
+            let (left, right) = (seen.get_pixel(5, 10), seen.get_pixel(34, 10));
+            assert!(
+                left[0] > 200 && left[2] < 60,
+                "orientation {orientation}: {left:?}"
+            );
+            assert!(
+                right[2] > 200 && right[0] < 60,
+                "orientation {orientation}: {right:?}"
+            );
+        }
     }
 
     #[test]

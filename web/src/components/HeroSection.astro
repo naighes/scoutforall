@@ -3,11 +3,15 @@
 // the keyboard, in a loop, without sound
 import { latestRelease } from '../lib/release.js'
 import AppWindow from './AppWindow.astro'
+import { content } from '../lib/languages.js'
+import download from '../data/download.json'
 
 const { home, lang } = Astro.props
 const release = await latestRelease()
 // recorded in each language of the site
 const base = `/media/${lang}`
+const android = download.find(platform => platform.id === 'android')
+const store = content(lang, 'download').platforms.android.store
 ---
 
 <section class="relative isolate overflow-hidden">
@@ -33,6 +37,10 @@ const base = `/media/${lang}`
         <img src="/content-images/github-mark-white.svg" alt="" class="h-5 w-5" height="20" width="20" />
         { home.cta_github }
       </a>
+      <!-- the badge carries its own margin: 56px tall, it lines up with the buttons -->
+      <a href={ android.store } class="self-center -my-1" data-goatcounter-click="play-store-hero" data-play-badge>
+        <img src={ `/content-images/google-play/${lang}.png` } alt={ store } class="h-14 w-auto" height="250" width="646" />
+      </a>
     </div>
 
   </div>
@@ -56,6 +64,11 @@ const base = `/media/${lang}`
 </section>
 
 <script>
+  import { isIos } from '../lib/device.js'
+
+  // no app for iPhone and iPad yet: the store would only disappoint
+  if (isIos()) document.querySelectorAll('[data-play-badge]').forEach(a => a.hidden = true)
+
   // no motion for whoever asked for it: the first frame stays
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     document.querySelectorAll('video[autoplay]').forEach(v => { v.removeAttribute('autoplay'); v.pause() })

@@ -768,4 +768,6 @@
     <string name="write_email">Napisz e-mail</string>
     <string name="call">Zadzwoń</string>
     <string name="include_contacts">Dołącz kontakty (e-mail, telefon, miejsce urodzenia)</string>
+    <string name="include_matches">Dołącz mecze</string>
+    <string name="include_matches_note">Archiwum zawiera mecze wraz z danymi drużyn przeciwnych i twoim scoutingiem na ich temat.</string>
 </resources>

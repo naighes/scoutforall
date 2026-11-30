@@ -3,7 +3,7 @@
     "id": "scouting",
     "eyebrow": "Scouting",
     "title": "Minimizing errors",
-    "content": "Select the event, the player and their evaluation. The rotation, the phase of play and the players on the court determine the options available; score and statistics are updated automatically.",
+    "content": "Select the event, the player and their evaluation of the action. The rotation, the phase of play and the players on the court determine the options available; score and statistics are updated automatically.",
     "points": [
       "Side-out and break phases, rotations and the libero handled automatically",
       "Substitutions, libero changes and setter changes right while scouting",
@@ -30,9 +30,9 @@
     "id": "video",
     "eyebrow": "Video",
     "title": "Scouting synced with the video",
-    "content": "Link the match video to its scouting: tie one event to the right moment and all the others line up. As the video plays the events light up one by one and the score appears over the picture; select an event and the video jumps to that action.",
+    "content": "Link the match video to its scouting: tie one event to the right moment and all the others line up. As the video plays the events are highlighted in real time and the score appears over the picture; selecting an event positions the video at the desired point.",
     "points": [
-      "Each event's time can be fine-tuned by hand, for a precise sync",
+      "Each event's time can be adjusted manually, for a precise sync",
       "The actions behind a statistic, one after another, across several matches too",
       "An MP4 montage of the chosen actions, with the score overlaid, ready to share"
     ],
@@ -56,9 +56,9 @@
     "id": "training",
     "eyebrow": "Training plan",
     "title": "Plan the season, record every session",
-    "content": "Split the season into a program, mesocycles and weekly microcycles, then fill them with sessions: activities, objectives, gym and duration. After the session mark what was done and who was there; the calendar shows training and matches together.",
+    "content": "Split the season into a program, mesocycles and microcycles, organize and structure each session: activities, objectives, gym and duration. At the end of the session record the work done and attendance; the calendar brings training and matches together in a single view.",
     "points": [
-      "Recurring sessions created in one go, with overlaps with other sessions and matches reported",
+      "Plan recurring sessions in bulk: the system immediately reports conflicts with other sessions or matches",
       "Attendance by player and by period, with late arrivals, absences and guests",
       "Session sheet in PDF, gyms with their map, the training plan shared with other coaches"
     ],

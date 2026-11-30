@@ -20,6 +20,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onNodeWithText
 
 @RunWith(RobolectricTestRunner::class)
 class SettingsTest {
@@ -50,6 +55,42 @@ class SettingsTest {
         rule.setContent { Scout4AllTheme { AboutScreen(onBack = {}, onLicenses = { opened += "licenses" }) } }
         rule.onNode(hasText(string(R.string.third_party_licenses)) and hasClickAction()).performClick()
         assertEquals(listOf("licenses"), opened)
+    }
+}
+
+/** Built with nothing: no choice about the statistics without a server for
+ * them, neither in the settings nor under the terms; no row about the app
+ * that points nowhere. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = BareApplication::class)
+class BareBuildTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun theAboutOffersNoLinkAndNoReport() {
+        rule.setContent { Scout4AllTheme { AboutScreen(onBack = {}, onLicenses = {}) } }
+        rule.waitForText(string(R.string.third_party_licenses))
+        listOf(R.string.license, R.string.data_privacy, R.string.source_code, R.string.report_problem).forEach {
+            rule.onNodeWithText(string(it)).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun theSettingsAndTheTermsOfferNoStatistics() {
+        var terms by mutableStateOf(false)
+        rule.setContent {
+            Scout4AllTheme {
+                when (terms) {
+                    false -> SettingsScreen(onBack = {}, onTerms = {}, onAbout = {})
+                    true -> TermsScreen(onAccept = {}, onBack = {})
+                }
+            }
+        }
+        rule.waitForText(string(R.string.terms_of_use))
+        rule.onNodeWithText(string(R.string.send_statistics)).assertDoesNotExist()
+        terms = true
+        rule.waitForText(string(R.string.accept_terms))
+        rule.onNodeWithText(string(R.string.send_statistics)).assertDoesNotExist()
     }
 }
 

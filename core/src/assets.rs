@@ -11,9 +11,11 @@ use crate::{
     providers::sqlite::Database,
 };
 use image::{
-    DynamicImage, ImageEncoder, ImageFormat, codecs::png::PngEncoder, imageops::FilterType,
+    DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, ImageResult,
+    codecs::png::PngEncoder, imageops::FilterType, metadata::Orientation,
 };
 use rusqlite::{Connection, OptionalExtension, params};
+use std::io::Cursor;
 use uuid::Uuid;
 
 /// The longest side of a logo, in pixels.
@@ -69,10 +71,21 @@ pub(crate) fn decode_image(bytes: &[u8]) -> Result<DynamicImage, AppError> {
     let format = image::guess_format(bytes).map_err(|e| msg(e.to_string()))?;
     match format {
         ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP => {
-            image::load_from_memory_with_format(bytes, format).map_err(|e| msg(e.to_string()))
+            decode_upright(bytes, format).map_err(|e| msg(e.to_string()))
         }
         other => Err(msg(format!("unsupported image format {other:?}"))),
     }
+}
+
+/// The image turned as its EXIF says: the camera of a phone stores the
+/// pixels as the sensor saw them, on a side for a photo taken upright. An
+/// EXIF that can't be read leaves them as they are.
+fn decode_upright(bytes: &[u8], format: ImageFormat) -> ImageResult<DynamicImage> {
+    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(image)
 }
 
 /// The logo: scaled down to fit `LOGO_MAX_SIDE` (never up), proportions and

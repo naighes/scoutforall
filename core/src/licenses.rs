@@ -6,6 +6,7 @@
 //! The libraries the program is built with (Rust crates, Android libraries)
 //! come last, in one text written by `scripts/licenses.py`.
 
+use crate::build_config::REPOSITORY_URL;
 use crate::localization::Labels;
 
 /// What a part is for, in the words of the language.
@@ -68,7 +69,7 @@ pub const THIRD_PARTIES: [ThirdParty; 4] = [
     ThirdParty {
         name: "Rust crates, Android libraries",
         purpose: Purpose::Libraries,
-        source: "https://github.com/naighes/scoutforall",
+        source: REPOSITORY_URL,
         license: "MIT, Apache 2.0, …",
         text: include_str!("../licenses/libraries.txt"),
     },

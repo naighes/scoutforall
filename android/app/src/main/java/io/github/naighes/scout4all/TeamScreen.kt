@@ -170,7 +170,7 @@ fun TeamScreen(
                             Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.tr_programming))
                         }
                         val name = (state as? TeamState.Loaded)?.team?.name.orEmpty()
-                        val exporter = rememberExporter { it.exportTeam(id) }
+                        val exporter = rememberExporter(ofTeam = true) { it.exportTeam(id) }
                         val delete = rememberTeamDeletion(id, name, onDeleted)
                         var hidden by rememberSaveable { mutableStateOf(false) }
                         LaunchedEffect(id) {

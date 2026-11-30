@@ -2,6 +2,11 @@
 //! the statistics, the country of a new team, the pinned teams, the seconds
 //! of the video. Each app keeps them in its `config.json`, along with its
 //! own settings.
+//!
+//! The settings are of the user, in the `config.json` of the data folder,
+//! but the ones telling of the teams ([`ARCHIVE_KEYS`]): those are of each
+//! archive, in the `config.json` of its folder. The default archive is the
+//! data folder, so its one file has both.
 
 use crate::shapes::{
     country::{self, CountryCode},
@@ -9,6 +14,7 @@ use crate::shapes::{
     team::TeamEntry,
 };
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 use std::{collections::BTreeSet, ops::RangeInclusive};
 use uuid::Uuid;
 
@@ -18,6 +24,46 @@ use uuid::Uuid;
 /// the server, for the keys of teams and matches.
 /// 5: the events of team B, when both teams are scouted.
 pub const TERMS_VERSION: u8 = 5;
+
+/// The keys of `config.json` that belong to an archive: the country of a
+/// new team, the pinned and the hidden teams, the team of the tutorial.
+pub const ARCHIVE_KEYS: [&str; 4] = ["country", "pinned_teams", "hidden_teams", "example_team"];
+
+fn of_the_archive((key, _): &(String, Value)) -> bool {
+    ARCHIVE_KEYS.contains(&key.as_str())
+}
+
+/// The settings of an archive beside the default one: those of the user,
+/// from the data folder (`global`), with those of its own (`archive`).
+pub fn joined(global: Map<String, Value>, archive: Map<String, Value>) -> Map<String, Value> {
+    global
+        .into_iter()
+        .filter(|entry| !of_the_archive(entry))
+        .chain(archive.into_iter().filter(of_the_archive))
+        .collect()
+}
+
+/// The two files `settings` go back to, as `(global, archive)`: `global` and
+/// `archive` are the files as they are. The data folder keeps the keys of the
+/// default archive, the archive any key that isn't one of its own.
+pub fn split(
+    settings: Map<String, Value>,
+    global: Map<String, Value>,
+    archive: Map<String, Value>,
+) -> (Map<String, Value>, Map<String, Value>) {
+    let (own, users): (Vec<_>, Vec<_>) = settings.into_iter().partition(of_the_archive);
+    (
+        users
+            .into_iter()
+            .chain(global.into_iter().filter(of_the_archive))
+            .collect(),
+        archive
+            .into_iter()
+            .filter(|entry| !of_the_archive(entry))
+            .chain(own)
+            .collect(),
+    )
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 pub struct Consent {
@@ -209,6 +255,18 @@ pub struct ArchiveContacts {
     pub archive_contacts: bool,
 }
 
+/// Whether the archive of a team carries its matches too: off unless
+/// chosen. A preference of the device, as `ArchiveContacts`.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ArchiveMatches {
+    #[serde(
+        default,
+        deserialize_with = "lenient_flag",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub archive_matches: bool,
+}
+
 fn lenient_flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     Ok(Option::<serde_json::Value>::deserialize(deserializer)?
         .as_ref()
@@ -316,5 +374,42 @@ impl VideoSeconds {
     /// milliseconds.
     pub fn lead_ms(&self) -> i64 {
         i64::from(self.lead_s) * 1000
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn map(value: Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn an_archive_joins_the_settings_of_the_user_with_its_own() {
+        let global = map(json!({ "language": "it", "country": "IT", "pinned_teams": ["a"] }));
+        let archive = map(json!({ "country": "PL", "language": "en" }));
+
+        assert_eq!(
+            joined(global, archive),
+            map(json!({ "language": "it", "country": "PL" }))
+        );
+    }
+
+    #[test]
+    fn the_settings_go_back_to_their_files() {
+        let global = map(json!({ "language": "it", "country": "IT", "last_archive": "x" }));
+        let archive = map(json!({ "pinned_teams": ["b"], "of_a_later_version": 1 }));
+        // the pins removed, the country chosen, the last archive forgotten
+        let settings = map(json!({ "language": "en", "country": "PL" }));
+
+        let (global, archive) = split(settings, global, archive);
+
+        assert_eq!(global, map(json!({ "language": "en", "country": "IT" })));
+        assert_eq!(
+            archive,
+            map(json!({ "country": "PL", "of_a_later_version": 1 }))
+        );
     }
 }

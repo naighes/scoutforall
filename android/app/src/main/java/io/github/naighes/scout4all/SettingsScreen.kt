@@ -47,12 +47,6 @@ import io.github.naighes.scout4all.core.videoLeadRange
 import io.github.naighes.scout4all.core.videoStepRange
 import kotlinx.coroutines.launch
 
-private const val REPOSITORY = "https://github.com/naighes/scoutforall"
-// the privacy policy, also the one on Google Play: the text of DATA-PRIVACY
-private const val PRIVACY = "https://scout4all.com/privacy/"
-// the e-mail address that opens an issue on Linear, the tracker of the project
-private const val REPORTS = "scout4all-0fd59357fbe3@intake.linear.app"
-
 /** The settings: the language of the app (the system chooses it), the
  * country of a new team, the statistics sent, the seconds of the video, the
  * terms of use, the information on the app. */
@@ -193,6 +187,7 @@ private fun SecondsRow(headline: String, supporting: String, seconds: UInt, rang
 fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit = {}) {
     val context = LocalContext.current
     val version = version()
+    val links = (context.applicationContext as Scout4AllApplication).links
     val reportTitle = stringResource(R.string.report_title)
     val reportBody = stringResource(R.string.report_body, device())
     val opened = noAppDialog()
@@ -206,19 +201,27 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit = {}) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Row(stringResource(R.string.version), version, null)
-            Row(stringResource(R.string.license), stringResource(R.string.license_name)) {
-                opened(context.browse("$REPOSITORY/blob/master/LICENSE"))
+            if (links.repository.isNotEmpty()) {
+                Row(stringResource(R.string.license), stringResource(R.string.license_name)) {
+                    opened(context.browse("${links.repository}/blob/master/LICENSE"))
+                }
             }
             Row(stringResource(R.string.third_party_licenses), null, onLicenses)
-            Row(stringResource(R.string.data_privacy), null) {
-                opened(context.browse(PRIVACY))
+            if (links.privacy.isNotEmpty()) {
+                Row(stringResource(R.string.data_privacy), null) {
+                    opened(context.browse(links.privacy))
+                }
             }
-            Row(stringResource(R.string.source_code), REPOSITORY.removePrefix("https://")) {
-                opened(context.browse(REPOSITORY))
+            if (links.repository.isNotEmpty()) {
+                Row(stringResource(R.string.source_code), links.repository.removePrefix("https://")) {
+                    opened(context.browse(links.repository))
+                }
             }
-            HorizontalDivider()
-            Row(stringResource(R.string.report_problem), stringResource(R.string.report_problem_detail)) {
-                opened(context.report(reportTitle, reportBody))
+            if (links.reports.isNotEmpty()) {
+                HorizontalDivider()
+                Row(stringResource(R.string.report_problem), stringResource(R.string.report_problem_detail)) {
+                    opened(context.report(reportTitle, reportBody))
+                }
             }
         }
     }
@@ -236,10 +239,10 @@ private fun Row(headline: String, supporting: String?, onClick: (() -> Unit)?) =
 fun device(): String = "scout4all ${version()} · Android ${Build.VERSION.RELEASE} · " +
     "${Build.MANUFACTURER} ${Build.MODEL}"
 
-/** An e-mail ready to send, that opens an issue on Linear. */
+/** An e-mail ready to send to where the reports go. */
 fun Context.report(title: String, body: String) = open(
     Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
-        putExtra(Intent.EXTRA_EMAIL, arrayOf(REPORTS))
+        putExtra(Intent.EXTRA_EMAIL, arrayOf((applicationContext as Scout4AllApplication).links.reports))
         putExtra(Intent.EXTRA_SUBJECT, "scout4all ${version()}: $title")
         putExtra(Intent.EXTRA_TEXT, body)
     },

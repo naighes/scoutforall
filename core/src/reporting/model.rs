@@ -4,6 +4,7 @@
 //!
 //! The teams are always in the order of the scoresheet, the home team first
 //! (see `sides`).
+use crate::build_config::WEBSITE;
 use crate::errors::AppError;
 use crate::localization::Labels;
 use crate::overview::{balance, side_out_possessions};
@@ -106,6 +107,7 @@ pub struct ComparisonRow {
 #[derive(Debug, Serialize)]
 pub struct ReportLabels {
     pub created_with: &'static str,
+    pub website: &'static str,
     pub legend: &'static str,
     pub setter: &'static str,
     pub starting_position: &'static str,
@@ -270,6 +272,7 @@ pub fn build_report(m: &MatchEntry, labels: &Labels) -> Result<Report, AppError>
     Ok(Report {
         labels: ReportLabels {
             created_with: labels.created_with,
+            website: WEBSITE,
             legend: labels.report_legend,
             setter: labels.setter,
             starting_position: labels.starting_position,

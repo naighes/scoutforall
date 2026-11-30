@@ -756,4 +756,6 @@
     <string name="write_email">Scrivi email</string>
     <string name="call">Chiama</string>
     <string name="include_contacts">Includi i contatti (email, telefono, luogo di nascita)</string>
+    <string name="include_matches">Includi le partite</string>
+    <string name="include_matches_note">L\'archivio comprende le partite, con i dati delle squadre avversarie e il tuo scout su di loro.</string>
 </resources>
