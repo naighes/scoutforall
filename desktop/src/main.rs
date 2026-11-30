@@ -19,6 +19,7 @@ mod dvw;
 mod editors;
 mod events;
 mod field;
+mod file_manager;
 mod form;
 mod game;
 mod general;

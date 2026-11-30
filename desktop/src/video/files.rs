@@ -6,7 +6,7 @@ use {
     super::{Message, clock},
     crate::{
         strings::Strings,
-        theme::{Colors, SIZE_SMALL},
+        theme::{self, Colors, SIZE_SMALL},
         ui,
     },
     iced::{
@@ -14,7 +14,7 @@ use {
         widget::{Column, Row, container, row, text},
     },
     scout4all_core::video::VideoFile,
-    std::path::Path,
+    std::path::{Path, PathBuf},
 };
 
 /// The files with the ones added: the ones already there skipped, all in
@@ -40,17 +40,37 @@ pub fn moved(files: &[VideoFile], i: usize, earlier: bool) -> Vec<VideoFile> {
     files
 }
 
-fn name(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned())
+/// As the user named it, when kept (a copy may be saved under another
+/// name); the end of its path otherwise.
+pub fn name(file: &VideoFile) -> String {
+    file.name.clone().unwrap_or_else(|| {
+        Path::new(&file.path)
+            .file_name()
+            .map_or_else(|| file.path.clone(), |n| n.to_string_lossy().into_owned())
+    })
+}
+
+/// The files not found, a line each: its name and the folder it was looked
+/// for in. `paths` are where `files` are now, `missing` their places.
+pub fn not_found(files: &[VideoFile], paths: &[PathBuf], missing: &[usize], s: &Strings) -> String {
+    missing
+        .iter()
+        .filter_map(|i| files.get(*i).zip(paths.get(*i)))
+        .map(|(file, path)| {
+            let folder = path.parent().unwrap_or(path).display();
+            ui::fill(s.video_missing, &[format!("{} ({folder})", name(file))])
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A file a line: its place, its name, when it starts, how long it is,
-/// the buttons to move it or take it out.
+/// the buttons to show it where it is (not for the `missing`), to move it
+/// or take it out.
 pub fn view<'a>(
     files: &[VideoFile],
     durations_ms: &[u64],
+    missing: &[usize],
     s: &'static Strings,
     c: Colors,
 ) -> Element<'a, Message> {
@@ -70,15 +90,26 @@ pub fn view<'a>(
                     .into(),
             }
         };
+        // the same place taken with or without it: the lines stay aligned
+        let show: Element<'a, Message> = match missing.contains(&i) {
+            false => ui::tip(
+                ui::pill_icon(theme::icons::FOLDER_OPEN, Message::ShowFile(i), c),
+                crate::file_manager::label(s),
+                c,
+            ),
+            true => iced::widget::space::horizontal().into(),
+        };
+        let show = container(show).width(Length::Fixed(44.0));
         row![
             text(format!("{}.", i + 1))
                 .size(SIZE_SMALL)
                 .color(c.muted)
                 .width(Length::Fixed(24.0)),
-            text(name(&f.path)).size(SIZE_SMALL).width(Length::Fill),
+            text(name(f)).size(SIZE_SMALL).width(Length::Fill),
             text(format!("{start} · {length}"))
                 .size(SIZE_SMALL)
                 .color(c.muted),
+            show,
             arrow(
                 (i > 0).then_some(Message::MoveFile(i, true)),
                 "↑",
@@ -105,7 +136,7 @@ pub fn band<'a>(files: &[VideoFile], durations_ms: &[u64], c: Colors) -> Element
         return Row::new().into();
     }
     let parts = durations_ms.iter().enumerate().map(|(i, d)| {
-        let label = files.get(i).map(|f| name(&f.path)).unwrap_or_default();
+        let label = files.get(i).map(name).unwrap_or_default();
         let shade = match i % 2 {
             0 => c.border,
             _ => c.button,
@@ -148,6 +179,28 @@ mod tests {
         assert_eq!(paths(&both), ["a", "b"]);
         let more = added(&both, vec![file("x", None)]);
         assert_eq!(paths(&more), ["a", "b", "x"]);
+    }
+
+    #[test]
+    fn the_files_not_found_named() {
+        let s = crate::strings::strings(scout4all_core::shapes::enums::LanguageEnum::It);
+        let renamed = VideoFile {
+            name: Some("gara.mp4".into()),
+            ..file(".videos/gara (2).mp4", None)
+        };
+        let files = [file("/disk/there.mp4", None), renamed];
+        let paths = [
+            PathBuf::from("/disk/there.mp4"),
+            PathBuf::from("/archive/.videos/gara (2).mp4"),
+        ];
+        assert_eq!(
+            not_found(&files, &paths, &[1], s),
+            "File non trovato: gara.mp4 (/archive/.videos)"
+        );
+        assert_eq!(
+            not_found(&files, &paths, &[0, 1], s).lines().next(),
+            Some("File non trovato: there.mp4 (/disk)")
+        );
     }
 
     #[test]

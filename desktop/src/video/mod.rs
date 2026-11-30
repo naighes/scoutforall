@@ -114,6 +114,8 @@ pub enum Message {
     /// the file one place earlier (`true`) or later
     MoveFile(usize, bool),
     RemoveFile(usize),
+    /// the file shown in the file manager
+    ShowFile(usize),
     /// a frame ready to be drawn at once, if it could be
     Allocated(Arc<player::Frame>, image::Handle, Option<Allocation>),
     /// an event of the list: chosen, and the video at it
@@ -286,6 +288,8 @@ pub struct VideoScreen {
     requested: u64,
     awake_until: Instant,
     error: Option<String>,
+    /// the places of the files not found, once looked for
+    missing: Vec<usize>,
     /// the events of the match, at their time in the video: the ones
     /// picked, with some
     events: Vec<VideoEvent>,
@@ -426,6 +430,7 @@ impl VideoScreen {
             requested: 0,
             awake_until: Instant::now(),
             error: None,
+            missing: vec![],
             events: vec![],
             all_events: vec![],
             selected: 0,
@@ -1226,20 +1231,35 @@ impl VideoScreen {
         self.status = None;
         self.shown = None;
         self.requested = 0;
+        self.error = None;
         let paths = self.paths();
-        if paths.is_empty() {
+        self.missing = paths
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !p.is_file())
+            .map(|(i, _)| i)
+            .collect();
+        if paths.is_empty() || !self.missing.is_empty() {
             return;
         }
-        self.error = None;
-        match paths.iter().find(|p| !p.is_file()) {
-            Some(missing) => self.error = Some(missing.display().to_string()),
-            None => match Player::open(&paths) {
-                Ok(player) => {
-                    self.player = Some(player);
-                    self.wake();
-                }
-                Err(e) => self.error = Some(e),
-            },
+        match Player::open(&paths) {
+            Ok(player) => {
+                self.player = Some(player);
+                self.wake();
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// The file at `i` in the file manager; gone meanwhile, looked for
+    /// again and said.
+    fn show_file(&mut self, i: usize) {
+        match self.paths().get(i) {
+            Some(path) if path.is_file() => {
+                self.failed = crate::file_manager::show(path).err().map(|e| e.to_string());
+            }
+            Some(_) => self.open_player(),
+            None => {}
         }
     }
 
@@ -1454,6 +1474,7 @@ impl VideoScreen {
                     self.save_files(files);
                 }
             }
+            Message::ShowFile(i) => self.show_file(i),
             Message::Event(i) => self.go_to_event(i),
             Message::AnchorHere => self.anchor_event(self.position()),
             Message::CorrectHere => self.correct_event(self.position()),
@@ -1659,13 +1680,13 @@ impl VideoScreen {
     }
 
     pub fn view<'a>(&'a self, s: &'static Strings, c: Colors) -> Element<'a, Message> {
-        let notice: Option<String> = match (&self.profile, &self.error, &self.status) {
-            (None, _, _) => Some(s.video_newer.to_string()),
-            (_, Some(e), _) => Some(match self.paths().iter().any(|p| !p.is_file()) {
-                true => ui::fill(s.video_missing, std::slice::from_ref(e)),
-                false => format!("{}: {e}", s.video_unplayable),
-            }),
-            (_, None, Some(Status { error: Some(e), .. })) => {
+        let missing = (!self.missing.is_empty())
+            .then(|| files::not_found(&self.files(), &self.paths(), &self.missing, s));
+        let notice: Option<String> = match (&self.profile, missing, &self.error, &self.status) {
+            (None, ..) => Some(s.video_newer.to_string()),
+            (_, Some(missing), ..) => Some(missing),
+            (_, None, Some(e), _) => Some(format!("{}: {e}", s.video_unplayable)),
+            (_, None, None, Some(Status { error: Some(e), .. })) => {
                 Some(format!("{}: {e}", s.video_unplayable))
             }
             _ => None,
@@ -1711,7 +1732,7 @@ impl VideoScreen {
                     add,
                 ]
                 .align_y(Alignment::Center),
-                files::view(&files, &self.durations(), s, c),
+                files::view(&files, &self.durations(), &self.missing, s, c),
             ]
             .spacing(6)
             .into(),
@@ -1889,9 +1910,13 @@ impl VideoScreen {
                 }
             }
             (None, Some(_)) => space::vertical().height(Length::Fill).into(),
-            (None, None) => container(ui::body(s.no_video).color(c.muted))
-                .center(Length::Fill)
-                .into(),
+            (None, None) if self.files().is_empty() => {
+                container(ui::body(s.no_video).color(c.muted))
+                    .center(Length::Fill)
+                    .into()
+            }
+            // files there but not played: the banner says why
+            (None, None) => space::vertical().height(Length::Fill).into(),
         }
     }
 
@@ -2965,12 +2990,20 @@ pub(crate) mod screen_tests {
         assert_eq!(screen.selected, 0);
         // the file isn't there: said, no player
         assert!(screen.player.is_none());
-        assert!(screen.error.is_some());
+        assert_eq!(screen.missing, [0]);
+        // asked to be shown: still not there, nothing opened
+        screen.update(Message::ShowFile(0));
+        assert_eq!(screen.missing, [0]);
+        assert_eq!(screen.failed, None);
         let s = crate::strings::strings(scout4all_core::shapes::enums::LanguageEnum::It);
         assert_eq!(
             screen.alignment(s).0,
             ui::fill(s.aligned_file, &[s.date_time(&start)])
         );
+        // taken out: nothing left to miss, or to show
+        screen.update(Message::RemoveFile(0));
+        assert!(screen.missing.is_empty());
+        screen.update(Message::ShowFile(0));
     }
 
     /// By hand: a time written moves only the event chosen; tied to a

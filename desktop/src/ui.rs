@@ -139,6 +139,20 @@ pub fn pill<'a, M: Clone + 'a>(
     )
 }
 
+/// A `pill` with an icon alone: say what it does under the mouse (`tip`).
+pub fn pill_icon<'a, M: Clone + 'a>(
+    icon_bytes: &'static [u8],
+    message: M,
+    c: Colors,
+) -> Element<'a, M> {
+    pill_of(
+        icon(icon_bytes, SIZE_SMALL + 2.0, c.text).into(),
+        false,
+        Some(message),
+        c,
+    )
+}
+
 /// A `pill` with an icon before its words, for a place to go (the gyms).
 pub fn icon_pill<'a, M: Clone + 'a>(
     icon_bytes: &'static [u8],
