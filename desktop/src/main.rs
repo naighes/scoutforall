@@ -238,6 +238,7 @@ enum Go {
     Unpark,
     /// the file of the video to choose
     PickVideo,
+    PickVideoFolder,
     /// a frame of the video to allocate before it's shown
     VideoFrame(Box<video::Frame>),
     /// the video source of the match, to record it
@@ -737,6 +738,11 @@ impl App {
             Go::PickVideo => {
                 return Task::perform(video::pick(self.strings.video_files), |path| {
                     Message::Video(video::Message::Chosen(path))
+                });
+            }
+            Go::PickVideoFolder => {
+                return Task::perform(pick_folder(), |folder| {
+                    Message::Video(video::Message::RelinkIn(folder))
                 });
             }
             Go::Stats(team, m, of_b) => stats::StatsScreen::new(core, team, m).map(|screen| {
@@ -2168,6 +2174,7 @@ fn video_go(screen: &video::VideoScreen, outcome: video::Outcome) -> Go {
         video::Outcome::Back if screen.is_clips() => Go::Unpark,
         video::Outcome::Back => Go::Match(screen.team_id.clone(), screen.match_id.clone()),
         video::Outcome::Choose => Go::PickVideo,
+        video::Outcome::Relink => Go::PickVideoFolder,
         video::Outcome::Allocate(frame, handle) => Go::VideoFrame(Box::new((frame, handle))),
         video::Outcome::Montage => Go::Montage,
         video::Outcome::Share(path, heading) => Go::Share(heading, path),

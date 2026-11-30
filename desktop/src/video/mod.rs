@@ -35,7 +35,7 @@ use {
     },
     iced::{
         Alignment, ContentFit, Element, Length,
-        widget::{column, container, image, row, slider, space, stack, text},
+        widget::{Row, column, container, image, row, slider, space, stack, text},
     },
     iced_runtime::image::Allocation,
     margins::{Margin, Margins},
@@ -54,12 +54,12 @@ use {
         MatchClips, MatchSide, MobileError, Origins, Scout4All, VideoEvent,
         strip::{ClipSpan, StripClick, clip_spans},
         video::{
-            Piece, VideoStanding as Standing, VideoUser, current, event_ref, inside, own_ref,
-            parse_time, pieces, standing, target, uncorrected, written,
+            Piece, Relinked, VideoStanding as Standing, VideoUser, current, event_ref, inside,
+            own_ref, parse_time, pieces, standing, target, uncorrected, written,
         },
     },
     std::{
-        path::PathBuf,
+        path::{Path, PathBuf},
         sync::Arc,
         time::{Duration, Instant},
     },
@@ -122,6 +122,10 @@ pub enum Message {
     CopyFiles,
     /// the copy no longer wanted
     StopCopy,
+    /// the folder of the files not found to choose
+    Relink,
+    /// that folder: `None` when given up
+    RelinkIn(Option<PathBuf>),
     /// the file shown in the file manager
     ShowFile(usize),
     /// a frame ready to be drawn at once, if it could be
@@ -170,6 +174,8 @@ pub enum Outcome {
     Back,
     /// the files to choose (`Message::Chosen`)
     Choose,
+    /// the folder of the files not found to choose (`Message::RelinkIn`)
+    Relink,
     /// a new frame to allocate before showing it (`Message::Allocated`):
     /// iced draws a handle only once it's allocated, so a new handle at
     /// every frame would never be drawn
@@ -271,6 +277,18 @@ fn told_said(told: &Told, s: &Strings) -> (Level, String) {
                 })
                 .collect();
             (Level::Warning, said.join("\n"))
+        }
+        Told::Relinked(Relinked { found, left }) => {
+            let count = usize::try_from(*found).unwrap_or(usize::MAX);
+            let linked = (count > 0).then(|| s.count(s.relinked_files, count));
+            let not_linked =
+                (!left.is_empty()).then(|| ui::fill(s.relink_left, &[left.join(", ")]));
+            let level = match left.is_empty() {
+                true => Level::Info,
+                false => Level::Warning,
+            };
+            let said: Vec<String> = linked.into_iter().chain(not_linked).collect();
+            (level, said.join("\n"))
         }
     }
 }
@@ -441,6 +459,8 @@ enum Told {
     Originals(Vec<String>),
     /// used by other matches of the archive too: a file and its matches
     UsedBy(Vec<(String, Vec<VideoUser>)>),
+    /// the missing files found again in the folder chosen, and not
+    Relinked(Relinked),
 }
 
 /// What the copies are made for.
@@ -1836,6 +1856,9 @@ impl VideoScreen {
                 }
             }
             Message::ShowFile(i) => self.show_file(i),
+            Message::Relink => return self.relink_asked(),
+            Message::RelinkIn(Some(folder)) if !self.copying() => self.relink_in(&folder),
+            Message::RelinkIn(_) => {}
             Message::Event(i) => self.go_to_event(i),
             Message::AnchorHere => self.anchor_event(self.position()),
             Message::CorrectHere => self.correct_event(self.position()),
@@ -1877,6 +1900,43 @@ impl VideoScreen {
         match (&self.profile, self.copying()) {
             (Some(_), false) => Outcome::Choose,
             _ => Outcome::Stay,
+        }
+    }
+
+    /// Whether there are files not found to look for.
+    fn can_relink(&self) -> bool {
+        self.profile.is_some() && !self.missing.is_empty() && !self.copying()
+    }
+
+    fn relink_asked(&self) -> Outcome {
+        match self.can_relink() {
+            true => Outcome::Relink,
+            false => Outcome::Stay,
+        }
+    }
+
+    /// The files of this match not found looked for by name in `folder`
+    /// (`VideoReview::relink_in`), then played from where they are.
+    fn relink_in(&mut self, folder: &Path) {
+        self.told.clear();
+        let side = match self.of_b {
+            Some(_) => MatchSide::B,
+            None => MatchSide::A,
+        };
+        let relinked = self
+            .core
+            .clone()
+            .video_review(self.team_id.clone(), self.match_id.clone(), side, None)
+            .and_then(|review| review.relink_in(folder));
+        match relinked {
+            Ok(relinked) => {
+                if relinked.found > 0 {
+                    self.reread();
+                    self.after_start();
+                }
+                self.told.push(Told::Relinked(relinked));
+            }
+            Err(e) => self.failed = Some(e.to_string()),
         }
     }
 
@@ -2195,14 +2255,20 @@ impl VideoScreen {
                 .into()
             }
         };
-        // under the files it copies
-        let copy_there: Option<Element<'a, Message>> =
-            (self.copying.is_none() && !self.outside_archive().is_empty()).then(|| {
-                container(ui::pill(s.copy_files, false, Some(Message::CopyFiles), c))
-                    .width(Length::Fill)
-                    .align_x(Alignment::End)
-                    .into()
-            });
+        // under the files they act on
+        let relink = self
+            .can_relink()
+            .then(|| ui::pill(s.relink_files, false, Some(Message::Relink), c))
+            .map(|button| ui::tip(button, s.relink_files_explained, c));
+        let copy_there = (self.copying.is_none() && !self.outside_archive().is_empty())
+            .then(|| ui::pill(s.copy_files, false, Some(Message::CopyFiles), c));
+        let below: Vec<Element<'a, Message>> = relink.into_iter().chain(copy_there).collect();
+        let below: Option<Element<'a, Message>> = (!below.is_empty()).then(|| {
+            container(Row::with_children(below).spacing(10))
+                .width(Length::Fill)
+                .align_x(Alignment::End)
+                .into()
+        });
         match files.is_empty() {
             true => head,
             false => column![
@@ -2216,7 +2282,7 @@ impl VideoScreen {
                     c
                 ),
             ]
-            .extend(copy_there)
+            .extend(below)
             .spacing(6)
             .into(),
         }
@@ -3590,6 +3656,37 @@ pub(crate) mod screen_tests {
             )]
         );
         assert!(original.exists());
+    }
+
+    /// The files not found looked for by name in the folder chosen: linked
+    /// again and said, the ones not there still missing.
+    #[test]
+    fn the_missing_files_found_again_in_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let moved = tempfile::tempdir().unwrap();
+        let mut screen = with_file(&dir, "lost.mp4");
+        assert!(matches!(screen.update(Message::Relink), Outcome::Relink));
+        let s = crate::strings::strings(scout4all_core::shapes::enums::LanguageEnum::It);
+        let said = |screen: &VideoScreen| -> Vec<(Level, String)> {
+            screen.told.iter().map(|t| told_said(t, s)).collect()
+        };
+        // given up, then a folder without it
+        screen.update(Message::RelinkIn(None));
+        assert!(screen.told.is_empty());
+        screen.update(Message::RelinkIn(Some(moved.path().to_path_buf())));
+        let left = ui::fill(s.relink_left, &["lost.mp4".to_string()]);
+        assert_eq!(said(&screen), [(Level::Warning, left)]);
+        assert_eq!(saved(&screen), ["lost.mp4"]);
+        let there = moved.path().join("lost.mp4");
+        std::fs::write(&there, b"video").unwrap();
+        screen.update(Message::RelinkIn(Some(moved.path().to_path_buf())));
+        assert_eq!(saved(&screen), [there.display().to_string()]);
+        assert!(screen.missing.is_empty() && screen.failed.is_none());
+        assert_eq!(
+            said(&screen),
+            [(Level::Info, "1 file ricollegato".to_string())]
+        );
+        assert!(matches!(screen.update(Message::Relink), Outcome::Stay));
     }
 
     /// A file used by another match of the archive: added all the same,
