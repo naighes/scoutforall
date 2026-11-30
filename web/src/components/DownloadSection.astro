@@ -95,14 +95,15 @@ const meta = asset => [
 </section>
 
 <script>
+  import { isIos } from "../lib/device.js"
+
   // without javascript, or on an unknown system, every platform stays visible
   const section = document.querySelector("[data-download]")
   const list = section.querySelector("[data-platforms]")
   const toggle = section.querySelector("[data-other-systems]")
 
   const ua = navigator.userAgent
-  const touchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
-  const ios = /iPhone|iPad|iPod/.test(ua) || touchMac
+  const ios = isIos()
   const os =
     ios ? null :
     /Android/.test(ua) ? "android" :

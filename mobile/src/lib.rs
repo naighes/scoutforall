@@ -4107,7 +4107,7 @@ impl Scout4All {
     pub fn for_tests(data_dir: String, language: String) -> Result<Arc<Self>, MobileError> {
         // a server that takes the statistics, at an address where nothing
         // listens: the same whatever the tests were built with
-        let addons = Scout4AllServerAddonsProvider::new("http://127.0.0.1:9/sign");
+        let addons = Scout4AllServerAddonsProvider::new(server_addons::NOWHERE);
         Self::open(
             data_dir,
             language,
@@ -4180,23 +4180,26 @@ impl Scout4All {
     /// one: the app then opens the core again.
     pub fn choose_archive(&self, archive_id: Option<String>) -> Result<(), MobileError> {
         let id = archive_id.as_deref().map(parse_id).transpose()?;
-        if let Some(id) = id {
-            let folder = layout::archive_folder(&id);
-            if !self.runtime.block_on(self.store.exists(&folder))? {
-                return Err(failed(format!("no archive {id}")));
-            }
+        let exists = match id {
+            Some(id) => self
+                .runtime
+                .block_on(self.store.exists(&layout::archive_folder(&id)))?,
+            None => true,
+        };
+        match (id, exists) {
+            (Some(id), false) => Err(failed(format!("no archive {id}"))),
+            _ => self.update_config(|config| {
+                let kept = config
+                    .other
+                    .into_iter()
+                    .filter(|(key, _)| key != LAST_ARCHIVE);
+                let chosen = id.map(|id| (LAST_ARCHIVE.to_string(), Value::from(id.to_string())));
+                AppConfig {
+                    other: kept.chain(chosen).collect(),
+                    ..config
+                }
+            }),
         }
-        self.update_config(|config| {
-            let kept = config
-                .other
-                .into_iter()
-                .filter(|(key, _)| key != LAST_ARCHIVE);
-            let chosen = id.map(|id| (LAST_ARCHIVE.to_string(), Value::from(id.to_string())));
-            AppConfig {
-                other: kept.chain(chosen).collect(),
-                ..config
-            }
-        })
     }
 
     /// What the start has to tell, once: what of the data folder of the
@@ -11803,9 +11806,7 @@ pub(crate) mod tests {
         let (_, m) = won_match(&app);
         // nothing listens there
         assert_eq!(
-            app.upload_pending_to(&Scout4AllServerAddonsProvider::new(
-                "http://127.0.0.1:9/sign"
-            )),
+            app.upload_pending_to(&Scout4AllServerAddonsProvider::new(server_addons::NOWHERE)),
             Uploads::Retry
         );
         assert_eq!(queued(&dir), vec![(m, 1)]);

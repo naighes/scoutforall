@@ -277,7 +277,8 @@ tasks.withType<Test>().configureEach {
     dependsOn(uniffiBindgen)
     systemProperty("jna.library.path", workspaceDir.dir("target/debug").asFile.path)
     // the core has a server that takes the statistics, at an address where
-    // nothing listens, whatever the environment it was built in
+    // nothing listens, whatever the environment it was built in: the
+    // `server_addons::NOWHERE` of the core
     environment("ANALYTICS_UPLOAD_URL", "http://127.0.0.1:9/sign")
     // `-Pshots=<folder>`: the layout tests save the screens there
     systemProperty("shots", providers.gradleProperty("shots").getOrElse(""))

@@ -56,6 +56,11 @@ impl ServerAddonsProvider for Scout4AllServerAddonsProvider {
     }
 }
 
+/// An address of the server where nothing listens: the upload fails at once,
+/// as without a network. For the tests (also of the apps: `for_tests`, and
+/// the `ANALYTICS_UPLOAD_URL` of the Android tests in app/build.gradle.kts).
+pub const NOWHERE: &str = "http://127.0.0.1:9/sign";
+
 /// The provider this app was built with.
 pub fn built_in() -> Arc<dyn ServerAddonsProvider> {
     match upload_url() {
@@ -72,7 +77,7 @@ mod tests {
     fn the_noop_provider_offers_nothing() {
         assert!(NoopServerAddonsProvider.statistics_upload().is_none());
         assert!(
-            Scout4AllServerAddonsProvider::new("http://127.0.0.1:9/sign")
+            Scout4AllServerAddonsProvider::new(NOWHERE)
                 .statistics_upload()
                 .is_some()
         );

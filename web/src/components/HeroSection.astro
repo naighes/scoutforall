@@ -64,10 +64,10 @@ const store = content(lang, 'download').platforms.android.store
 </section>
 
 <script>
+  import { isIos } from '../lib/device.js'
+
   // no app for iPhone and iPad yet: the store would only disappoint
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  if (ios) document.querySelectorAll('[data-play-badge]').forEach(a => a.hidden = true)
+  if (isIos()) document.querySelectorAll('[data-play-badge]').forEach(a => a.hidden = true)
 
   // no motion for whoever asked for it: the first frame stays
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
