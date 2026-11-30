@@ -1,0 +1,2 @@
+- Share a team together with its matches: tick “Include matches” (off by default).
+- Fixed: a photo taken holding the phone upright could be refused when added to a player.

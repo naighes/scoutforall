@@ -1,0 +1,2 @@
+- Udostępnij drużynę razem z jej meczami: zaznacz „Dołącz mecze” (domyślnie wyłączone).
+- Poprawka: zdjęcie zrobione telefonem trzymanym pionowo mogło zostać odrzucone jako zdjęcie osoby z drużyny.

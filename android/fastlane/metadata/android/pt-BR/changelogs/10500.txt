@@ -1,0 +1,2 @@
+- Compartilhe uma equipe junto com as partidas: marque “Incluir partidas” (desmarcado por padrão).
+- Corrigido: uma foto tirada com o telefone na vertical podia ser recusada ao adicioná-la a um atleta.

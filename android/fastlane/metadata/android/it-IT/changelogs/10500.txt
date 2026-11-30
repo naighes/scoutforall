@@ -1,0 +1,2 @@
+- Condividi una squadra insieme alle sue partite: spunta “Includi le partite” (disattivato di norma).
+- Corretto: una foto scattata col telefono in verticale poteva essere rifiutata come foto di un atleta.
