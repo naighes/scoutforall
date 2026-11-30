@@ -11,8 +11,8 @@ mod tests {
         video::{
             Anchor, AnchorSource, Correction, EventRef, StoredProfile, TimeEffect,
             VIDEO_PROFILE_VERSION, VideoFile, VideoProfile, VideoUse, anchor, anchor_on,
-            anchor_source, in_archive, in_order, offset_ms, outside, place, resolved_path,
-            start_from_name, stored_path, users_of,
+            anchor_source, in_archive, in_order, of_matches, offset_ms, outside, place,
+            resolved_path, start_from_name, stored_path, users_of,
         },
     };
     use chrono::{DateTime, FixedOffset, TimeDelta, TimeZone, Utc};
@@ -381,6 +381,36 @@ mod tests {
             .map(|u| u.path.as_str())
             .collect();
         assert_eq!(paths, ["/media/c.mp4", "content://docs/document/d"]);
+        // removing matches: their files each once, with the ones staying
+        let removing = |removed: &[Uuid]| -> Vec<(&str, Vec<Uuid>)> {
+            of_matches(data, &all, &removed.iter().copied().collect())
+                .into_iter()
+                .map(|(f, staying)| {
+                    (
+                        f.path.as_str(),
+                        staying.iter().map(|u| u.match_id).collect(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(
+            removing(&[one]),
+            [
+                (".videos/a.mp4", vec![two]),
+                ("/media/c.mp4", vec![two]),
+                ("content://docs/document/d", vec![]),
+            ]
+        );
+        assert_eq!(
+            removing(&[one, two]),
+            [
+                (".videos/a.mp4", vec![]),
+                (".videos/b.mp4", vec![]),
+                ("/media/c.mp4", vec![]),
+                ("content://docs/document/d", vec![]),
+            ]
+        );
+        assert_eq!(removing(&[]), []);
     }
 
     const MATCH_ID: &str = "2026-11-01_polisportiva";

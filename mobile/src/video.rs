@@ -1018,6 +1018,11 @@ impl VideoReview {
 }
 
 impl VideoReview {
+    /// The core and the id of the match, whichever side is shown.
+    pub(crate) fn core_and_match(&self) -> (&Scout4All, String) {
+        (&self.core, self.state().the_match.id.clone())
+    }
+
     fn state(&self) -> MutexGuard<'_, Review> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }

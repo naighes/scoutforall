@@ -411,6 +411,9 @@ mod tests {
             TeamRemoval::default()
         );
 
+        let going = p.teams.removed_matches(&a.id).unwrap();
+        assert_eq!(going.len(), 2);
+
         // and the removal does what the confirmation said
         p.team_writer.remove(&a.id).await.unwrap();
         assert_eq!(

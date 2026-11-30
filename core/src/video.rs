@@ -294,6 +294,29 @@ pub fn outside<'a>(archive_folder: &Path, uses: &'a [VideoUse]) -> Vec<&'a Video
         .collect()
 }
 
+/// The files of the videos of the matches `removed`, to tell about deleting
+/// them: each once, by its first use among them, with the matches using it
+/// that stay (`users_of`).
+pub fn of_matches<'a>(
+    archive_folder: &Path,
+    uses: &'a [VideoUse],
+    removed: &HashSet<Uuid>,
+) -> Vec<(&'a VideoUse, Vec<&'a VideoUse>)> {
+    let mut seen = HashSet::new();
+    uses.iter()
+        .filter(|u| {
+            removed.contains(&u.match_id) && seen.insert(resolved_path(archive_folder, &u.path))
+        })
+        .map(|first| {
+            let staying = users_of(archive_folder, uses, &first.path, None)
+                .into_iter()
+                .filter(|u| !removed.contains(&u.match_id))
+                .collect();
+            (first, staying)
+        })
+        .collect()
+}
+
 /// Where the profiles of the videos of the matches are kept.
 #[async_trait]
 pub trait VideoProfiles: Send + Sync {

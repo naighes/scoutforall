@@ -141,6 +141,7 @@ pub mod strip;
 pub mod training;
 pub mod venues;
 pub mod video;
+pub mod video_removal;
 
 // the types of the core the app sees as they are
 
