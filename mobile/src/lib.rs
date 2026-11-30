@@ -3676,6 +3676,12 @@ impl Scout4All {
         }
     }
 
+    /// The folder of the archive open, the data folder for the default one:
+    /// what the paths of its videos are relative to.
+    pub fn archive_folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// Whether the match of team A `team_id` is one of the archive open: a
     /// recording left over may be of another.
     pub fn has_match(&self, team_id: &str, match_id: &str) -> Result<bool, MobileError> {
@@ -3986,6 +3992,8 @@ pub struct Scout4All {
     set_writer: Arc<dyn SetWriter + Send + Sync>,
     videos: SqliteVideoProfiles,
     /// the data folder, for the `config.json` of the user
+    /// the folder of the archive open: the data folder for the default one
+    folder: PathBuf,
     store: Arc<dyn Store>,
     /// the archive open, none for the default one
     archive: Option<OpenArchive>,
@@ -4120,6 +4128,10 @@ impl Scout4All {
             set_reader: SqliteSetReader::new(db.clone(), language.clone()),
             videos: SqliteVideoProfiles(db.clone()),
             db,
+            folder: archive.as_ref().map_or_else(
+                || data_dir.clone(),
+                |archive| data_dir.join(layout::archive_folder(&archive.id)),
+            ),
             store,
             archive,
             notice: Mutex::new(notice),
@@ -7558,12 +7570,17 @@ pub(crate) mod tests {
         let (archive, id) = app_in_archive(&dir);
 
         assert_eq!(archive.open_archive(), Some(id.to_string()));
+        assert_eq!(
+            archive.archive_folder(),
+            dir.path().join(layout::archive_folder(&id))
+        );
         // empty, no example team of its own
         assert!(!archive.add_example_team_if_new().unwrap());
         assert!(archive.teams().unwrap().is_empty());
         archive.choose_archive(None).unwrap();
         let default = app(&dir, "it");
         assert_eq!(default.open_archive(), None);
+        assert_eq!(default.archive_folder(), dir.path());
         assert_eq!(default.teams().unwrap().len(), 1);
         assert!(config(&dir).get("last_archive").is_none());
     }

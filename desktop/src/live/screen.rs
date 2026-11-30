@@ -109,6 +109,8 @@ pub struct LiveScreen {
     pub match_id: String,
     opponent: String,
     dir: PathBuf,
+    /// the folder of the archive open: its videos, unless one was chosen
+    archive: PathBuf,
     /// what time it is, for the sources that tell theirs
     clock: Arc<dyn Clock>,
     config: LiveConfig,
@@ -223,15 +225,17 @@ impl LiveScreen {
         match_id: String,
         opponent: String,
         dir: PathBuf,
+        archive: PathBuf,
         clock: Arc<dyn Clock>,
     ) -> LiveScreen {
         let config = LiveConfig::read(&dir);
-        let free = disk::free(&config.folder(&dir));
+        let free = disk::free(&config.folder(&archive));
         LiveScreen {
             team_id,
             match_id,
             opponent,
             dir,
+            archive,
             clock,
             config,
             step: Step::Source,
@@ -470,7 +474,7 @@ impl LiveScreen {
     /// the screen is left.
     pub fn take_capture(&mut self) -> Option<(Capture, Quality, PathBuf)> {
         let quality = self.config.quality();
-        let folder = self.config.folder(&self.dir);
+        let folder = self.config.folder(&self.archive);
         self.capture.take().map(|c| (c, quality, folder))
     }
 
@@ -636,7 +640,7 @@ impl LiveScreen {
             }
         }
         self.status = self.capture.as_ref().and_then(Capture::status);
-        self.free = disk::free(&self.config.folder(&self.dir));
+        self.free = disk::free(&self.config.folder(&self.archive));
         match self.preview.wanted(self.status.as_ref()) {
             Some((frame, handle)) => Outcome::Allocate(frame, handle),
             None => Outcome::Stay,
@@ -1030,7 +1034,7 @@ impl LiveScreen {
             Some(_) => s.connecting,
             None => s.network_address_hint,
         };
-        let folder = self.config.folder(&self.dir);
+        let folder = self.config.folder(&self.archive);
         let aside = column![
             text(self.seen(s)).size(SIZE_SMALL).color(c.muted),
             ui::section(s.recordings_folder, c),
@@ -1118,7 +1122,7 @@ impl LiveScreen {
             .into(),
             None => space::vertical().height(0).into(),
         };
-        let folder = self.config.folder(&self.dir);
+        let folder = self.config.folder(&self.archive);
         let aside = column![
             ui::section(s.receiver_in_app, c),
             qr,
@@ -1221,7 +1225,7 @@ impl LiveScreen {
             .map(|q| ui::pill(q.key(), *q == chosen, Some(Message::Quality(*q)), c)))
         .spacing(8);
         let per_hour = ui::fill(s.per_hour, &[format!("{:.1}", chosen.gb_per_hour())]);
-        let folder = self.config.folder(&self.dir);
+        let folder = self.config.folder(&self.archive);
         let side = column![
             ui::section(s.camera, c),
             cameras,
@@ -1278,6 +1282,7 @@ mod tests {
             "t".into(),
             "m".into(),
             "Them".into(),
+            dir.path().to_path_buf(),
             dir.path().to_path_buf(),
             Arc::new(TestClock::new()),
         )
@@ -1760,6 +1765,7 @@ mod tests {
             "t".into(),
             "m".into(),
             "Them".into(),
+            dir.path().into(),
             dir.path().into(),
             Arc::new(TestClock::new()),
         );

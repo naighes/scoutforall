@@ -264,7 +264,7 @@ struct Shown {
 
 pub struct VideoScreen {
     core: Arc<Scout4All>,
-    /// the folder of the data: the paths in it are saved relative to it
+    /// the folder of the data, for the settings of every archive
     dir: PathBuf,
     pub team_id: String,
     pub match_id: String,
@@ -739,7 +739,7 @@ impl VideoScreen {
         let files: Vec<PathBuf> = profile
             .files
             .iter()
-            .map(|f| video::resolved_path(&self.dir, &f.path))
+            .map(|f| video::resolved_path(self.core.archive_folder(), &f.path))
             .collect();
         let durations = files
             .iter()
@@ -1216,7 +1216,7 @@ impl VideoScreen {
         self.profile
             .iter()
             .flat_map(|p| &p.files)
-            .map(|f| video::resolved_path(&self.dir, &f.path))
+            .map(|f| video::resolved_path(self.core.archive_folder(), &f.path))
             .collect()
     }
 
@@ -1417,7 +1417,7 @@ impl VideoScreen {
         let new = paths
             .iter()
             .map(|path| VideoFile {
-                path: video::stored_path(&self.dir, path),
+                path: video::stored_path(self.core.archive_folder(), path),
                 start: video::start_from_name(path, offset),
             })
             .collect();

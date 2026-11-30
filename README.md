@@ -41,6 +41,8 @@ Coming from the old terminal version? Nothing to do: at its next start it offers
 
 Teams, matches and settings are saved in the `.scout4all` folder of your home directory. To keep
 them somewhere else, set the `SCOUT4ALL_DATA_DIR` environment variable to another folder.
+The videos the app records go in its hidden `.videos` folder, unless you choose another folder where
+you record.
 
 ## building from source
 

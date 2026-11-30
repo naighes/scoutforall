@@ -28,6 +28,9 @@ use {
 };
 
 const CONFIG_FILE: &str = "live.json";
+/// In the folder of an archive; hidden, as the versions before the archives
+/// would take it for a team in the data folder.
+const ARCHIVE_VIDEOS: &str = ".videos";
 const SIDECAR_EXTENSION: &str = "json";
 
 /// The source chosen last time, on this computer.
@@ -177,14 +180,28 @@ impl LiveConfig {
             .unwrap_or_default()
     }
 
-    /// Where the recordings go: chosen, or the videos of the user
-    /// (`scout4all` in them), or next to the data.
-    pub fn folder(&self, data_dir: &Path) -> PathBuf {
-        self.folder.clone().unwrap_or_else(|| {
-            dirs::video_dir()
-                .map(|d| d.join("scout4all"))
-                .unwrap_or_else(|| data_dir.join("recordings"))
-        })
+    /// Where the recordings go: chosen, or the videos of the archive open.
+    pub fn folder(&self, archive: &Path) -> PathBuf {
+        self.folder
+            .clone()
+            .unwrap_or_else(|| archive.join(ARCHIVE_VIDEOS))
+    }
+
+    /// Where recordings may have been left raw: where they go, and where
+    /// the versions before the archives made them by default.
+    pub fn folders_left_over(&self, data_dir: &Path, archive: &Path) -> Vec<PathBuf> {
+        let before = dirs::video_dir()
+            .map(|d| d.join("scout4all"))
+            .into_iter()
+            .chain([data_dir.join("recordings")]);
+        std::iter::once(self.folder(archive))
+            .chain(before)
+            .fold(vec![], |mut folders, folder| {
+                if !folders.contains(&folder) {
+                    folders.push(folder);
+                }
+                folders
+            })
     }
 }
 
@@ -232,7 +249,6 @@ fn profile_of(
 /// removed once done.
 pub fn attach(
     core: &Scout4All,
-    data_dir: &Path,
     base: &Path,
     mp4: &Path,
     started: DateTime<FixedOffset>,
@@ -240,7 +256,7 @@ pub fn attach(
     let sidecar = read_sidecar(base).ok_or(UNKNOWN_MATCH)?;
     let (the_match, profile) = profile_of(core, &sidecar)?;
     let file = VideoFile {
-        path: video::stored_path(data_dir, mp4),
+        path: video::stored_path(core.archive_folder(), mp4),
         start: Some(started.fixed_offset()),
     };
     let files = match profile.files.iter().any(|f| f.path == file.path) {
@@ -257,7 +273,7 @@ pub fn attach(
 /// The recordings in `folder` cut short (the app closed while recording)
 /// of the matches of the archive open: made MP4s and given to their
 /// matches. What happened to each, by name.
-pub fn recover(core: &Scout4All, data_dir: &Path, folder: &Path) -> Vec<Result<String, String>> {
+pub fn recover(core: &Scout4All, folder: &Path) -> Vec<Result<String, String>> {
     raw::left_over(folder)
         .into_iter()
         .filter_map(|base| {
@@ -265,7 +281,7 @@ pub fn recover(core: &Scout4All, data_dir: &Path, folder: &Path) -> Vec<Result<S
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            recover_one(core, data_dir, &base)
+            recover_one(core, &base)
                 .map(|recovered| recovered.map(|()| name.clone()))
                 .map_err(|e| format!("{name}: {e}"))
                 .transpose()
@@ -276,7 +292,7 @@ pub fn recover(core: &Scout4All, data_dir: &Path, folder: &Path) -> Vec<Result<S
 /// `None` for a recording of a match not in this archive: left raw for
 /// when its own is open. Nothing is made of one that couldn't be given to
 /// its match, as making the MP4 deletes the raw files.
-fn recover_one(core: &Scout4All, data_dir: &Path, base: &Path) -> Result<Option<()>, String> {
+fn recover_one(core: &Scout4All, base: &Path) -> Result<Option<()>, String> {
     let sidecar = read_sidecar(base).ok_or(UNKNOWN_MATCH)?;
     match core
         .has_match(&sidecar.team_id, &sidecar.match_id)
@@ -289,7 +305,7 @@ fn recover_one(core: &Scout4All, data_dir: &Path, base: &Path) -> Result<Option<
             let made = raw::remux(base, &mp4)?;
             let skipped =
                 chrono::TimeDelta::milliseconds(i64::try_from(made.skipped_ms).unwrap_or(0));
-            attach(core, data_dir, base, &mp4, sidecar.started + skipped).map(Some)
+            attach(core, base, &mp4, sidecar.started + skipped).map(Some)
         }
     }
 }
@@ -338,7 +354,7 @@ mod tests {
         };
         write_sidecar(&base, &sidecar).unwrap();
         let name = base.file_name().unwrap().to_string_lossy().into_owned();
-        assert_eq!(recover(&core, dir.path(), &folder), vec![Ok(name)]);
+        assert_eq!(recover(&core, &folder), vec![Ok(name)]);
         let (_, stored) = core.video(&team, &m).unwrap();
         let StoredProfile::Profile(profile) = stored else {
             panic!("no profile");
@@ -348,17 +364,10 @@ mod tests {
         assert!(base.with_extension("mp4").is_file());
         assert!(read_sidecar(&base).is_none());
         // nothing more the next time
-        assert!(recover(&core, dir.path(), &folder).is_empty());
+        assert!(recover(&core, &folder).is_empty());
         // given again (saved twice): one file
         write_sidecar(&base, &sidecar).unwrap();
-        attach(
-            &core,
-            dir.path(),
-            &base,
-            &base.with_extension("mp4"),
-            started,
-        )
-        .unwrap();
+        attach(&core, &base, &base.with_extension("mp4"), started).unwrap();
         let (_, stored) = core.video(&team, &m).unwrap();
         assert!(matches!(stored, StoredProfile::Profile(p) if p.files.len() == 1));
     }
@@ -370,7 +379,7 @@ mod tests {
         let (core, _, _) = crate::video::screen_tests::imported(&dir);
         let base = dir.path().join("20261106 120000");
         left_raw(&base);
-        let recovered = recover(&core, dir.path(), dir.path());
+        let recovered = recover(&core, dir.path());
         assert!(matches!(recovered.as_slice(), [Err(_)]));
         assert!(raw::raw_paths(&base).0.is_file());
     }
@@ -403,7 +412,7 @@ mod tests {
             assert_eq!(read_sidecar(&base).as_ref(), Some(sidecar));
         };
         write_sidecar(&base, &sidecar).unwrap();
-        assert!(recover(&other, other_dir.path(), &folder).is_empty());
+        assert!(recover(&other, &folder).is_empty());
         left(&sidecar);
         // the team here, not the match
         let gone = Sidecar {
@@ -411,14 +420,11 @@ mod tests {
             ..sidecar.clone()
         };
         write_sidecar(&base, &gone).unwrap();
-        assert!(recover(&core, dir.path(), &folder).is_empty());
+        assert!(recover(&core, &folder).is_empty());
         left(&gone);
         // its own archive open
         write_sidecar(&base, &sidecar).unwrap();
-        assert!(matches!(
-            recover(&core, dir.path(), &folder).as_slice(),
-            [Ok(_)]
-        ));
+        assert!(matches!(recover(&core, &folder).as_slice(), [Ok(_)]));
         assert!(base.with_extension("mp4").is_file());
     }
 
@@ -447,6 +453,27 @@ mod tests {
         assert_eq!(read, config);
         assert_eq!(read.quality(), Quality::Full);
         assert_eq!(read.folder(dir.path()), dir.path().join("rec"));
+    }
+
+    /// The videos of the archive, unless a folder was chosen; the raw ones
+    /// looked for also where they were made by default before.
+    #[test]
+    fn where_the_recordings_go() {
+        let (data, archive) = (Path::new("data"), Path::new("data/.archives/a"));
+        let config = LiveConfig::default();
+        assert_eq!(config.folder(data), data.join(".videos"));
+        assert_eq!(config.folder(archive), archive.join(".videos"));
+        let looked = config.folders_left_over(data, archive);
+        assert_eq!(looked.first(), Some(&archive.join(".videos")));
+        assert!(looked.contains(&data.join("recordings")));
+        let chosen = LiveConfig {
+            folder: Some(data.join("recordings")),
+            ..config
+        };
+        assert_eq!(chosen.folder(archive), data.join("recordings"));
+        let looked = chosen.folders_left_over(data, archive);
+        let same = |f: &&PathBuf| **f == data.join("recordings");
+        assert_eq!(looked.iter().filter(same).count(), 1);
     }
 
     fn source(name: &str, url: &str, username: &str) -> SavedNetwork {

@@ -485,8 +485,9 @@ impl App {
         };
         // the recordings cut short last time (the app closed while
         // recording): made videos of their matches
-        let folder = live::LiveConfig::read(&app.dir).folder(&app.dir);
-        for recovered in live::recover(&app.core, &app.dir, &folder) {
+        let folders =
+            live::LiveConfig::read(&app.dir).folders_left_over(&app.dir, app.core.archive_folder());
+        for recovered in folders.iter().flat_map(|f| live::recover(&app.core, f)) {
             match recovered {
                 Ok(name) => app.notice = Some(ui::fill(strings.recording_recovered, &[name])),
                 Err(e) => app.error = Some(ui::fill(strings.recording_failed, &[e])),
@@ -651,6 +652,7 @@ impl App {
                         m,
                         the_match.opponent,
                         self.dir.clone(),
+                        core.archive_folder().to_path_buf(),
                         core.clock(),
                     )))
                 }),
@@ -1253,9 +1255,9 @@ impl App {
         };
         let status = recorder.status();
         for done in recorder.take_done() {
-            let attached = done.result.and_then(|_| {
-                live::attach(&self.core, &self.dir, &done.base, &done.mp4, done.started)
-            });
+            let attached = done
+                .result
+                .and_then(|_| live::attach(&self.core, &done.base, &done.mp4, done.started));
             let path = done.mp4.display().to_string();
             match (attached, done.out_of_space) {
                 (Ok(()), false) => self.notice = Some(ui::fill(s.recording_saved, &[path])),
