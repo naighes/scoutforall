@@ -166,7 +166,7 @@ pub fn merge(dir: &Path, values: serde_json::Value, language: LanguageEnum) -> R
 pub struct SettingsScreen {
     page: Page,
     pub general: General,
-    archives: ArchiveList,
+    pub archives: ArchiveList,
     dir: PathBuf,
     pub keys: ScoutingKeys,
     labels: &'static Labels,
@@ -240,6 +240,10 @@ impl SettingsScreen {
 
     /// The page shown: what was being done on the one left is dropped.
     fn show(&mut self, page: Page) {
+        // the videos being collected aren't left behind
+        if self.archives.collecting() {
+            return;
+        }
         self.page = page;
         self.waiting = false;
         self.refused = None;

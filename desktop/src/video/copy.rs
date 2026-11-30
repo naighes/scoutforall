@@ -64,13 +64,13 @@ struct State {
 /// `copy_video` starts again from 0 at each): reading and checking are two
 /// of them, a third one at most.
 #[derive(Default)]
-struct Passes {
+pub(crate) struct Passes {
     before: u64,
     last: u64,
 }
 
 impl Passes {
-    fn percent(&mut self, bytes: u64, size: u64) -> u8 {
+    pub(crate) fn percent(&mut self, bytes: u64, size: u64) -> u8 {
         if bytes < self.last {
             self.before = self.before.saturating_add(self.last);
         }

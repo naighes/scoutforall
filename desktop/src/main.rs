@@ -11,6 +11,7 @@ mod agenda;
 mod archive_list;
 mod calendar;
 mod charts;
+mod collect;
 mod compare;
 mod competitions;
 mod countries;
@@ -1021,13 +1022,31 @@ impl App {
     }
 
     fn open_settings(&mut self) {
-        self.settings = Some(SettingsScreen::new(
+        let mut settings = SettingsScreen::new(
             self.core.clone(),
             self.dir.clone(),
             self.keys.clone(),
             self.language,
             self.strings,
-        ));
+        );
+        // the videos aren't collected while one is being written: one copy
+        // at a time, and the disk left to the recording
+        let held = match (&self.recorder, &self.screen) {
+            (Some(_), _) => Some(self.strings.collect_while_recording),
+            (None, Screen::Video(screen)) if screen.copying() => {
+                Some(self.strings.copy_in_progress)
+            }
+            _ => None,
+        };
+        settings.archives.hold(held);
+        self.settings = Some(settings);
+    }
+
+    /// The videos being collected from the settings.
+    fn collecting(&self) -> bool {
+        self.settings
+            .as_ref()
+            .is_some_and(|s| s.archives.collecting())
     }
 
     /// The screen shown, to open again: in another language.
@@ -1113,9 +1132,13 @@ impl App {
 
     fn close_settings(&mut self) {
         if let Some(settings) = self.settings.take() {
+            let repointed = settings.archives.repointed;
             self.keys = settings.keys;
-            if let Screen::Scouting(screen) = &mut self.screen {
-                screen.set_keys(self.keys.clone());
+            match &mut self.screen {
+                Screen::Scouting(screen) => screen.set_keys(self.keys.clone()),
+                // the videos collected meanwhile
+                Screen::Video(screen) if repointed => screen.reread(),
+                _ => {}
             }
         }
     }
@@ -1575,6 +1598,11 @@ impl App {
             return Task::none();
         }
         if let Message::GoHome = message {
+            // the videos being collected aren't left behind
+            if self.collecting() {
+                self.error = Some(s.copy_in_progress.to_string());
+                return Task::none();
+            }
             self.importing = None;
             self.close_settings();
             return self.go(Go::Home);
@@ -1975,6 +2003,9 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         // the frames of the video, while it plays or a frame is on its way
         let video = match (&self.screen, &self.settings) {
+            (_, Some(_)) if self.collecting() => window::frames().map(|_| {
+                Message::Settings(settings::Message::Archives(archive_list::Message::Tick))
+            }),
             (Screen::Video(screen), None) if screen.awake() => {
                 window::frames().map(|_| Message::Video(video::Message::Tick))
             }

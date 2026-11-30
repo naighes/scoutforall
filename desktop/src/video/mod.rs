@@ -16,7 +16,7 @@
 //! over the video (`Panel`), opened by their buttons: the video keeps its
 //! size. The profile (`video.json`) is saved next to the match.
 
-mod copy;
+pub(crate) mod copy;
 mod files;
 mod list;
 mod margins;
@@ -228,12 +228,12 @@ fn at(path: &str) -> VideoFile {
     }
 }
 
-fn no_space_said(needed: u64, free: u64, s: &Strings) -> String {
+pub(crate) fn no_space_said(needed: u64, free: u64, s: &Strings) -> String {
     let size = crate::archive_list::size;
     ui::fill(s.copy_no_space, &[size(needed), size(free)])
 }
 
-fn why_said(e: &CopyError, s: &Strings) -> String {
+pub(crate) fn why_said(e: &CopyError, s: &Strings) -> String {
     match e {
         CopyError::NoSpace { needed, free } => no_space_said(*needed, *free, s),
         CopyError::Mismatch => s.copy_mismatch.to_string(),
@@ -1519,6 +1519,28 @@ impl VideoScreen {
         match faster {
             true => SPEEDS.iter().find(|s| **s > current + 0.01).copied(),
             false => SPEEDS.iter().rev().find(|s| **s < current - 0.01).copied(),
+        }
+    }
+
+    /// The paths saved changed meanwhile (the videos collected into the
+    /// archive): read again, from where it was.
+    pub fn reread(&mut self) {
+        let side = match self.of_b {
+            Some(_) => MatchSide::B,
+            None => MatchSide::A,
+        };
+        match self.core.video_of(&self.team_id, &self.match_id, side) {
+            Ok((_, StoredProfile::Profile(profile))) => {
+                let at = self.position();
+                self.profile = Some(profile);
+                self.open_player();
+                if let Err(e) = self.load_events() {
+                    self.failed = Some(e.to_string());
+                }
+                self.seek(at);
+            }
+            Ok(_) => {}
+            Err(e) => self.failed = Some(e.to_string()),
         }
     }
 

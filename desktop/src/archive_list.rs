@@ -4,6 +4,7 @@
 
 use {
     crate::{
+        collect::Collect,
         form::{self, Field, Form},
         live::space,
         strings::Strings,
@@ -36,6 +37,13 @@ pub enum Message {
     Delete(usize),
     Confirm,
     Cancel,
+    /// the videos of the open archive: what there is, to confirm
+    Collect,
+    StartCollect,
+    /// what's said closed, or the copies stopped
+    CloseCollect,
+    /// how far the copies are
+    Tick,
 }
 
 #[derive(Debug, PartialEq)]
@@ -98,6 +106,12 @@ pub struct ArchiveList {
     selected: usize,
     editor: Option<Editor>,
     deletion: Option<Deletion>,
+    collect: Option<Collect>,
+    /// why the videos can't be collected now
+    held: Option<&'static str>,
+    /// matches point to copies made here: what's open has the paths of
+    /// before
+    pub repointed: bool,
     pub error: Option<String>,
 }
 
@@ -109,6 +123,9 @@ impl ArchiveList {
             selected: 0,
             editor: None,
             deletion: None,
+            collect: None,
+            held: None,
+            repointed: false,
             error: None,
         };
         list.reload();
@@ -131,15 +148,27 @@ impl ArchiveList {
         self.editor.is_some()
     }
 
-    /// A deletion asked: it waits for the name, Tab does nothing.
+    /// A deletion asked or the videos being collected: Tab does nothing.
     pub fn confirming(&self) -> bool {
-        self.deletion.is_some()
+        self.deletion.is_some() || self.collect.is_some()
     }
 
-    /// The name left as it was, nothing deleted.
+    /// The videos being copied: not to be left behind.
+    pub fn collecting(&self) -> bool {
+        self.collect.as_ref().is_some_and(Collect::running)
+    }
+
+    /// The videos can't be collected for as long as the page is open, and
+    /// why.
+    pub fn hold(&mut self, why: Option<&'static str>) {
+        self.held = why;
+    }
+
+    /// The name left as it was, nothing deleted, nothing collected.
     pub fn leave(&mut self) {
         self.editor = None;
         self.deletion = None;
+        self.collect.take_if(|c| !c.running());
     }
 
     /// The language changed: the names the app gives, in its words.
@@ -222,6 +251,36 @@ impl ArchiveList {
         }
     }
 
+    fn ask_collect(&mut self) {
+        match self.held {
+            Some(why) => self.error = Some(why.to_string()),
+            None => match Collect::ask(&self.core) {
+                Ok(collect) => self.collect = Some(collect),
+                Err(e) => self.error = Some(e),
+            },
+        }
+    }
+
+    fn start_collect(&mut self) {
+        if let Some(collect) = &mut self.collect {
+            collect.start(&self.core);
+        }
+    }
+
+    /// Running, only stopped: how it ended is still to be said.
+    fn close_collect(&mut self) {
+        match &self.collect {
+            Some(collect) if collect.running() => collect.cancel(),
+            _ => self.collect = None,
+        }
+    }
+
+    fn tick(&mut self) {
+        if let Some(collect) = &mut self.collect {
+            self.repointed |= collect.finished();
+        }
+    }
+
     /// Saved, the row of the archive chosen; a name refused is told under
     /// it.
     fn save(&mut self) {
@@ -268,6 +327,16 @@ impl ArchiveList {
     }
 
     pub fn update(&mut self, s: &Strings, message: Message) -> Outcome {
+        // the videos collected take only their answers
+        if self.collect.is_some() {
+            match message {
+                Message::StartCollect => self.start_collect(),
+                Message::CloseCollect => self.close_collect(),
+                Message::Tick => self.tick(),
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
         // a deletion asked takes only its answer
         if let Some(deletion) = &mut self.deletion {
             match message {
@@ -296,6 +365,10 @@ impl ArchiveList {
                 self.rename(s, i);
                 Outcome::Stay
             }
+            (Message::Collect, None) => {
+                self.ask_collect();
+                Outcome::Stay
+            }
             (Message::Delete(i), None) => {
                 self.ask_deletion(s, i);
                 Outcome::Stay
@@ -315,6 +388,17 @@ impl ArchiveList {
             self.deletion_outcome(outcome);
             return Outcome::Stay;
         }
+        if let Some(collect) = &self.collect {
+            match (ck, collect) {
+                (k, Collect::Asked { .. }) if k == key!(enter) && collect.startable() => {
+                    self.start_collect()
+                }
+                (k, Collect::Over { .. }) if k == key!(enter) => self.close_collect(),
+                (k, _) if k == BACK_KEY => self.close_collect(),
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
         let count = self.listed.len();
         match ck {
             k if k == BACK_KEY => return Outcome::Close,
@@ -325,6 +409,7 @@ impl ArchiveList {
             k if k == key!(enter) => return self.choose(self.selected),
             k if k == key!(n) => self.create(s),
             k if k == key!(e) => self.rename(s, self.selected),
+            k if k == key!(v) => self.ask_collect(),
             k if k == key!(backspace) || k == key!(delete) => self.ask_deletion(s, self.selected),
             _ => {}
         }
@@ -342,6 +427,23 @@ impl ArchiveList {
                 .map(|(key, what)| (key.to_string(), what.to_string()))
                 .collect();
         }
+        if let Some(collect) = &self.collect {
+            let enter = match collect {
+                Collect::Asked { .. } if collect.startable() => Some(s.collect_yes),
+                Collect::Over { .. } => Some(s.close),
+                _ => None,
+            };
+            let back = match collect {
+                Collect::Over { .. } => s.close,
+                _ => s.cancel,
+            };
+            return enter
+                .map(|what| ("Enter", what))
+                .into_iter()
+                .chain([("Esc", back)])
+                .map(|(key, what)| (key.to_string(), what.to_string()))
+                .collect();
+        }
         let selected = self.listed.get(self.selected);
         let created = selected.is_some_and(|a| a.id.is_some());
         let removable = selected.and_then(deletable).is_some();
@@ -352,6 +454,8 @@ impl ArchiveList {
             ("n", s.new_archive),
             ("e", s.rename_archive),
             ("⌫", s.delete_archive),
+            // of the open one, whatever the row
+            ("v", s.collect_videos),
             ("Esc", s.back),
         ]
         .into_iter()
@@ -376,6 +480,9 @@ impl ArchiveList {
                 Message::Cancel,
                 c,
             );
+        }
+        if let Some(collect) = &self.collect {
+            return collect.view(s, c, Message::StartCollect, Message::CloseCollect);
         }
         let rows = self.listed.iter().enumerate().map(|(i, archive)| {
             let in_use = archive
@@ -407,6 +514,9 @@ impl ArchiveList {
                     c,
                 )
             });
+            let collect = archive
+                .open
+                .then(|| ui::pill(s.collect_videos, false, Some(Message::Collect), c));
             row![ui::box_row(
                 ui::initials(
                     archive
@@ -430,6 +540,7 @@ impl ArchiveList {
                 Message::Choose(i),
                 c,
             ),]
+            .push(collect)
             .push(rename)
             .push(delete)
             .spacing(4)
@@ -466,6 +577,7 @@ mod tests {
         super::*,
         crate::strings::strings,
         scout4all_core::{localization::labels, shapes::enums::LanguageEnum},
+        scout4all_mobile::{MatchSide, video::NewVideoFile},
     };
 
     fn list(dir: &tempfile::TempDir) -> ArchiveList {
@@ -601,6 +713,94 @@ mod tests {
         list.key(s, key!(delete));
         assert!(!list.confirming());
         assert!(list.hints(s).iter().all(|(key, _)| key != "⌫"));
+    }
+
+    /// The list ticked until the copies are over.
+    fn collected(list: &mut ArchiveList, s: &Strings) {
+        for _ in 0..1000 {
+            if !list.collecting() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            list.update(s, Message::Tick);
+        }
+        panic!("still copying");
+    }
+
+    /// A match of the default archive with a video outside it, and one
+    /// gone.
+    fn with_videos(dir: &tempfile::TempDir, paths: &[&std::path::Path]) -> ArchiveList {
+        let (core, team, m) = crate::video::screen_tests::imported(dir);
+        let files = paths
+            .iter()
+            .map(|p| NewVideoFile {
+                path: p.display().to_string(),
+                name: p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            })
+            .collect();
+        core.clone()
+            .video_review(team, m, MatchSide::A, None)
+            .unwrap()
+            .add_files(files, 0)
+            .unwrap();
+        ArchiveList::new(core)
+    }
+
+    /// Said first what there is, nothing copied until confirmed; at the end
+    /// the originals still there.
+    #[test]
+    fn the_videos_collected_once_confirmed() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let original = outside.path().join("gara.mp4");
+        std::fs::write(&original, b"video").unwrap();
+        let mut list = with_videos(&dir, &[&original, &outside.path().join("lost.mp4")]);
+        let copy = dir.path().join(".videos/gara.mp4");
+
+        list.key(s, key!(v));
+        assert!(list.confirming() && !list.collecting());
+        assert!(matches!(&list.collect, Some(c) if c.startable()));
+        // Esc leaves everything as it was
+        assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
+        assert!(!list.confirming() && !copy.exists());
+
+        list.update(s, Message::Collect);
+        // nothing else while it's asked
+        list.update(s, Message::Delete(0));
+        assert_eq!(list.update(s, Message::Choose(0)), Outcome::Stay);
+        list.key(s, key!(enter));
+        assert!(list.collecting());
+        list.leave();
+        assert!(list.collecting(), "not left behind");
+        collected(&mut list, s);
+        assert!(list.repointed);
+        assert_eq!(std::fs::read(&copy).unwrap(), b"video");
+        assert!(original.exists());
+        assert!(matches!(list.collect, Some(Collect::Over { .. })));
+        list.key(s, key!(enter));
+        assert!(!list.confirming());
+
+        // only the missing one left: nothing to start
+        list.key(s, key!(v));
+        assert!(matches!(&list.collect, Some(c) if !c.startable()));
+        list.key(s, key!(enter));
+        assert!(!list.collecting());
+        assert!(list.hints(s).iter().all(|(key, _)| key != "Enter"));
+    }
+
+    #[test]
+    fn the_videos_not_collected_while_held() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = list(&dir);
+        list.hold(Some(s.collect_while_recording));
+        list.key(s, key!(v));
+        assert!(!list.confirming());
+        assert_eq!(list.error.as_deref(), Some(s.collect_while_recording));
     }
 
     #[test]
