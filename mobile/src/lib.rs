@@ -114,7 +114,7 @@ use scout4all_core::{
     touch_edit::TouchEdit,
     training::totals::Scope as TrainingScope,
     trend::{Replay, Series, TrendPoint},
-    video::{EventRef, StoredProfile, VideoProfile, VideoProfiles, place},
+    video::{EventRef, StoredProfile, VideoProfile, VideoProfiles, VideoUse, place},
 };
 use sender::{FIRST_RETRY, LAST_RETRY, UploadSender};
 use serde::{Deserialize, Serialize};
@@ -3806,6 +3806,15 @@ impl Scout4All {
         self.match_reader
             .origins_of_b(&team, match_id)
             .map_err(|e| unreadable(&e, self.language.labels().unreadable_match))
+    }
+
+    /// The files of the videos of the matches of the archive.
+    pub(crate) fn video_uses(&self) -> Result<Vec<VideoUse>, MobileError> {
+        self.runtime
+            .block_on(self.videos.uses())
+            .map_err(|e| MobileError::Failed {
+                reason: e.to_string(),
+            })
     }
 
     /// Saves the profile of the video of the match.

@@ -259,6 +259,29 @@ mod tests {
         assert_eq!(read(&p, &team, &m).await, StoredProfile::Profile(bare),);
     }
 
+    /// The files of all the matches, with what tells them; none of a
+    /// removed match.
+    #[tokio::test]
+    async fn the_files_used_by_the_matches() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        assert_eq!(p.videos.uses().await.unwrap(), vec![]);
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        let uses = p.videos.uses().await.unwrap();
+        let paths: Vec<&str> = uses.iter().map(|u| u.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["videos/20251108 182500.mp4", "/Volumes/camera/parte 2.mp4"]
+        );
+        assert_eq!(uses[0].match_id.to_string(), m.id);
+        assert_eq!(uses[0].team, team.name);
+        assert_eq!(uses[0].opponent, m.opponent);
+        assert_eq!(uses[0].start, m.date);
+        p.match_writer.remove(&team.id, &m.id).await.unwrap();
+        assert_eq!(p.videos.uses().await.unwrap(), vec![]);
+    }
+
     #[tokio::test]
     async fn the_profile_is_replaced_as_a_whole() {
         let db = database();

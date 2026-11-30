@@ -10,8 +10,9 @@ mod tests {
         storage::{Store, memory::MemoryStore},
         video::{
             Anchor, AnchorSource, Correction, EventRef, StoredProfile, TimeEffect,
-            VIDEO_PROFILE_VERSION, VideoFile, VideoProfile, anchor, anchor_on, anchor_source,
-            in_archive, in_order, offset_ms, place, resolved_path, start_from_name, stored_path,
+            VIDEO_PROFILE_VERSION, VideoFile, VideoProfile, VideoUse, anchor, anchor_on,
+            anchor_source, in_archive, in_order, offset_ms, place, resolved_path, start_from_name,
+            stored_path, users_of,
         },
     };
     use chrono::{DateTime, FixedOffset, TimeDelta, TimeZone, Utc};
@@ -336,6 +337,37 @@ mod tests {
         let other = data.join(".archives/1234");
         assert!(in_archive(&other, ".videos/a.mp4"));
         assert!(!in_archive(&other, "/home/me/.scout4all/.videos/a.mp4"));
+    }
+
+    #[test]
+    fn the_other_matches_using_a_file() {
+        let data = Path::new("/home/me/.scout4all");
+        let one = Uuid::from_u128(1);
+        let two = Uuid::from_u128(2);
+        let used = |match_id: Uuid, path: &str| VideoUse {
+            match_id,
+            team: "A".into(),
+            opponent: "B".into(),
+            start: DateTime::parse_from_rfc3339("2026-11-01T18:00:00+01:00").unwrap(),
+            path: path.into(),
+        };
+        let uses = [
+            used(one, ".videos/a.mp4"),
+            used(two, "/home/me/.scout4all/.videos/a.mp4"),
+            used(two, ".videos/a.mp4"),
+            used(two, ".videos/b.mp4"),
+        ];
+        let found = |path: &str, own: Option<Uuid>| -> Vec<Uuid> {
+            users_of(data, &uses, path, own)
+                .into_iter()
+                .map(|u| u.match_id)
+                .collect()
+        };
+        // saved relative or whole, the same file; each match once
+        assert_eq!(found(".videos/a.mp4", None), [one, two]);
+        assert_eq!(found(".videos/a.mp4", Some(one)), [two]);
+        assert_eq!(found(".videos/b.mp4", Some(two)), Vec::<Uuid>::new());
+        assert_eq!(found(".videos/c.mp4", None), Vec::<Uuid>::new());
     }
 
     const MATCH_ID: &str = "2026-11-01_polisportiva";

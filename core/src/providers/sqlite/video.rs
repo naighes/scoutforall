@@ -21,7 +21,7 @@ use crate::{
     },
     errors::{AppError, IOError},
     providers::sqlite::{Database, matches::match_uuid, not_found, rows::set_rows, sqlite},
-    video::{StoredProfile, VideoProfile, VideoProfiles},
+    video::{StoredProfile, VideoProfile, VideoProfiles, VideoUse},
 };
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, Utc};
@@ -40,6 +40,34 @@ impl VideoProfiles for SqliteVideoProfiles {
                 Some(rows) => StoredProfile::Profile(rows.profile(&events)),
                 None => StoredProfile::Missing,
             })
+        })
+    }
+
+    async fn uses(&self) -> Result<Vec<VideoUse>, AppError> {
+        self.0.read(|tx| {
+            tx.prepare(
+                "SELECT m.id, a.name, coalesce(b.name, m.team_b_name, ''), m.start, f.path
+                 FROM match_video_files f
+                 JOIN matches m ON m.id = f.match_id
+                 JOIN teams a ON a.id = m.team_a
+                 LEFT JOIN teams b ON b.id = m.team_b
+                 WHERE m.deleted = 0
+                 ORDER BY julianday(m.start), m.id, f.position",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |r| {
+                        Ok(VideoUse {
+                            match_id: r.get::<_, Sql<Uuid>>(0)?.0,
+                            team: r.get(1)?,
+                            opponent: r.get(2)?,
+                            start: r.get::<_, Sql<DateTime<FixedOffset>>>(3)?.0,
+                            path: r.get(4)?,
+                        })
+                    })?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(sqlite)
         })
     }
 

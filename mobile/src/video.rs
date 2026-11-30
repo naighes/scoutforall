@@ -7,7 +7,7 @@
 use crate::clock::ClockExt;
 use crate::{
     AnalysisPeriod, ClipPick, MatchSide, MobileError, Origins, Scout4All, SetEvent, VideoEvent,
-    clips_of, count_of,
+    clips_of, count_of, parse_id,
     strip::{ClipSpan, clip_spans},
 };
 use chrono::FixedOffset;
@@ -92,6 +92,24 @@ pub struct VideoFileRow {
     pub start: Option<String>,
     /// once read by the player
     pub duration_ms: Option<u64>,
+}
+
+/// A match of the archive using a file of a video.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct VideoUser {
+    /// of team A
+    pub team: String,
+    pub opponent: String,
+    /// `YYYY-MM-DD`
+    pub day: String,
+}
+
+/// A file of a video used by other matches too.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SharedVideo {
+    /// as saved
+    pub path: String,
+    pub users: Vec<VideoUser>,
 }
 
 /// Where the events are lined up with the video from.
@@ -300,6 +318,32 @@ impl Scout4All {
                 opponent: m.opponent,
                 day: m.day,
                 has_video: m.has_video,
+            })
+            .collect())
+    }
+
+    /// Which of the files (as saved) other matches of the archive use too,
+    /// to tell choosing them for `match_id`: never of the other archives.
+    pub fn shared_videos(
+        &self,
+        match_id: String,
+        paths: Vec<String>,
+    ) -> Result<Vec<SharedVideo>, MobileError> {
+        let own = parse_id(&match_id)?;
+        let uses = self.video_uses()?;
+        Ok(paths
+            .into_iter()
+            .filter_map(|path| {
+                let users: Vec<VideoUser> =
+                    video::users_of(self.archive_folder(), &uses, &path, Some(own))
+                        .into_iter()
+                        .map(|u| VideoUser {
+                            team: u.team.clone(),
+                            opponent: u.opponent.clone(),
+                            day: u.start.format("%Y-%m-%d").to_string(),
+                        })
+                        .collect();
+                (!users.is_empty()).then_some(SharedVideo { path, users })
             })
             .collect())
     }
@@ -1348,6 +1392,33 @@ mod tests {
         assert_eq!(again.files().len(), 1);
         again.remove_file(5).unwrap();
         assert_eq!(again.files().len(), 1);
+    }
+
+    /// The same video chosen for two matches: each told of the other.
+    #[test]
+    fn the_matches_sharing_a_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let review = app
+            .clone()
+            .video_review(team, m.clone(), MatchSide::A, None)
+            .unwrap();
+        review
+            .add_files(vec![file("a.mp4"), file("b.mp4")], 0)
+            .unwrap();
+        let paths: Vec<String> = review.files().into_iter().map(|f| f.path).collect();
+        // its own doesn't count
+        assert_eq!(app.shared_videos(m, paths.clone()).unwrap(), []);
+        let other = Uuid::new_v4().to_string();
+        let shared = app
+            .shared_videos(other, [paths.clone(), vec!["c.mp4".into()]].concat())
+            .unwrap();
+        let named: Vec<&String> = shared.iter().map(|s| &s.path).collect();
+        assert_eq!(named, [&paths[0], &paths[1]]);
+        let users = &shared[0].users;
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].day, "2015-01-25");
+        assert!(!users[0].team.is_empty() && !users[0].opponent.is_empty());
     }
 
     /// A file with no name kept takes the one told, once.

@@ -246,11 +246,46 @@ pub enum StoredProfile {
     Profile(VideoProfile),
 }
 
+/// A file of the video of a match, with what tells the match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoUse {
+    pub match_id: Uuid,
+    /// of team A
+    pub team: String,
+    pub opponent: String,
+    pub start: DateTime<FixedOffset>,
+    /// as saved
+    pub path: String,
+}
+
+/// The matches among `uses` with the file of the saved path, `own` left
+/// out, each once.
+pub fn users_of<'a>(
+    archive_folder: &Path,
+    uses: &'a [VideoUse],
+    stored: &str,
+    own: Option<Uuid>,
+) -> Vec<&'a VideoUse> {
+    let file = resolved_path(archive_folder, stored);
+    uses.iter()
+        .filter(|u| Some(u.match_id) != own && resolved_path(archive_folder, &u.path) == file)
+        .fold(vec![], |mut users, one| {
+            if users.iter().all(|u| u.match_id != one.match_id) {
+                users.push(one);
+            }
+            users
+        })
+}
+
 /// Where the profiles of the videos of the matches are kept.
 #[async_trait]
 pub trait VideoProfiles: Send + Sync {
     /// The profile of the match of team A `team_id`.
     async fn read(&self, team_id: &Uuid, match_id: &str) -> Result<StoredProfile, AppError>;
+
+    /// The files of the videos of all the matches, the oldest match first:
+    /// only of this archive, the others are never read.
+    async fn uses(&self) -> Result<Vec<VideoUse>, AppError>;
 
     /// Saves the profile of the match of team A `team_id`.
     async fn write(
