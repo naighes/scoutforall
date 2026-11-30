@@ -16,6 +16,7 @@ use {
         strings::Strings,
         theme::{self, Colors, SIZE_SMALL},
         ui,
+        video_removal::{self, Removal},
     },
     iced::{
         Alignment, Element, Length,
@@ -50,10 +51,20 @@ enum Mode {
 enum Deletion {
     /// a player, from the team or from the registry
     Player(PlayerDeletion),
-    /// id (or the folder of an unreadable one) and what it is
-    Match(String, String),
-    /// what happens to its matches
-    Team(TeamRemovalCounts),
+    /// id (or the folder of an unreadable one), what it is, its videos
+    Match(String, String, Removal),
+    /// what happens to its matches, and their videos in the archive
+    Team(TeamRemovalCounts, Removal),
+}
+
+impl Deletion {
+    /// What of videos is asked along it: none for a player.
+    fn videos(&mut self) -> Option<&mut Removal> {
+        match self {
+            Deletion::Player(_) => None,
+            Deletion::Match(.., videos) | Deletion::Team(_, videos) => Some(videos),
+        }
+    }
 }
 
 /// A player to remove: from the team, or from the registry (so from every
@@ -90,6 +101,8 @@ pub enum Message {
     Match(usize),
     /// the delete button of a match of the list
     DeleteMatch(usize),
+    /// the videos deleted too, or not
+    ToggleVideos,
     Week(agenda::Message),
     /// the next official match, clicked
     NextMatch,
@@ -167,6 +180,9 @@ pub struct TeamScreen {
     photos: Vec<Option<iced::widget::image::Handle>>,
     /// the profile open: also under its form and its deletion
     profile: Option<Profile>,
+    /// the videos of the team deleted that couldn't go: the app tells it,
+    /// the screen being left
+    pub not_deleted: Option<String>,
 }
 
 /// The numbers of the profile of a player in a team: they read every match
@@ -211,6 +227,7 @@ impl TeamScreen {
             mode: Mode::Browse,
             error: None,
             profile: None,
+            not_deleted: None,
         })
     }
 
@@ -542,43 +559,89 @@ impl TeamScreen {
                 })
             }),
             Panel::Week => None,
-            Panel::Matches => self.matches.get(self.game).map(|m| match m {
-                MatchListing::Match {
-                    id, opponent, date, ..
-                } => Deletion::Match(id.clone(), format!("{opponent} · {}", s.day(date))),
-                MatchListing::Unreadable { folder, .. } => {
-                    Deletion::Match(folder.clone(), folder.clone())
-                }
-            }),
+            Panel::Matches => None,
         };
-        if let Some(deletion) = deletion {
-            self.mode = Mode::Delete(deletion);
+        let deletion = match self.panel {
+            Panel::Matches => self.match_deletion(s),
+            Panel::Players | Panel::Week => Ok(deletion),
+        };
+        match deletion {
+            Ok(Some(deletion)) => self.mode = Mode::Delete(deletion),
+            Ok(None) => {}
+            Err(e) => self.error = Some(e.to_string()),
         }
+    }
+
+    /// The deletion of the match chosen, with its videos: asked before,
+    /// as once gone they aren't known any more.
+    fn match_deletion(&self, s: &Strings) -> Result<Option<Deletion>, MobileError> {
+        let chosen = self.matches.get(self.game).map(|m| match m {
+            MatchListing::Match {
+                id, opponent, date, ..
+            } => (id.clone(), format!("{opponent} · {}", s.day(date))),
+            MatchListing::Unreadable { folder, .. } => (folder.clone(), folder.clone()),
+        });
+        chosen
+            .map(|(id, name)| {
+                let videos = Removal::of(self.core.videos_of_removed_match(id.clone())?);
+                Ok(Deletion::Match(id, name, videos))
+            })
+            .transpose()
     }
 
     /// The deletion of the team, to confirm with what happens to its
     /// matches.
     fn ask_team_deletion(&mut self) {
-        match self.core.team_removal(self.team_id.clone()) {
-            Ok(counts) => self.mode = Mode::Delete(Deletion::Team(counts)),
+        let asked = self
+            .core
+            .team_removal(self.team_id.clone())
+            .and_then(|counts| {
+                let videos = self.core.videos_of_removed_team(self.team_id.clone())?;
+                Ok(Deletion::Team(counts, Removal::of(videos)))
+            });
+        match asked {
+            Ok(deletion) => self.mode = Mode::Delete(deletion),
             Err(e) => self.error = Some(e.to_string()),
         }
     }
 
-    /// Deleted as confirmed: the team gone, back to the home.
-    fn delete(&mut self) -> Outcome {
+    fn toggle_videos(&mut self) {
+        if let Mode::Delete(deletion) = &mut self.mode
+            && let Some(videos) = deletion.videos()
+        {
+            videos.toggle();
+        }
+    }
+
+    /// Deleted as confirmed, the videos after, when asked and warned a
+    /// second time: the team gone, back to the home.
+    fn delete(&mut self, s: &Strings) -> Outcome {
+        let doomed = match &mut self.mode {
+            Mode::Delete(deletion) => match deletion.videos().map(Removal::confirm) {
+                Some(None) => return Outcome::Stay,
+                Some(Some(files)) => files,
+                None => vec![],
+            },
+            Mode::Browse | Mode::Edit(_) => vec![],
+        };
         let mode = std::mem::replace(&mut self.mode, Mode::Browse);
         let team = self.team_id.clone();
         let deleted = match &mode {
             Mode::Delete(Deletion::Player(p)) => self.core.remove_player(team, p.id.clone()),
-            Mode::Delete(Deletion::Match(id, _)) => self.core.delete_match(team, id.clone()),
-            Mode::Delete(Deletion::Team(_)) => self.core.delete_team(team),
+            Mode::Delete(Deletion::Match(id, ..)) => self.core.delete_match(team, id.clone()),
+            Mode::Delete(Deletion::Team(..)) => self.core.delete_team(team),
             Mode::Browse | Mode::Edit(_) => Ok(()),
         };
         match (deleted, mode) {
-            (Ok(()), Mode::Delete(Deletion::Team(_))) => Outcome::Back,
+            (Ok(()), Mode::Delete(Deletion::Team(..))) => {
+                self.not_deleted = video_removal::not_deleted(&video_removal::delete(doomed), s);
+                Outcome::Back
+            }
             (deleted, _) => {
-                self.error = deleted.err().map(|e| e.to_string());
+                self.error = match deleted {
+                    Ok(()) => video_removal::not_deleted(&video_removal::delete(doomed), s),
+                    Err(e) => Some(e.to_string()),
+                };
                 self.reload();
                 self.load_open_profile()
             }
@@ -612,8 +675,10 @@ impl TeamScreen {
                 let registry = ui::fill(s.delete_person_text, &[p.number.to_string()]);
                 format!("{text}{others}\n\n{registry}")
             }
-            Deletion::Match(_, name) => ui::fill(s.delete_match_text, std::slice::from_ref(name)),
-            Deletion::Team(counts) => {
+            Deletion::Match(_, name, _) => {
+                ui::fill(s.delete_match_text, std::slice::from_ref(name))
+            }
+            Deletion::Team(counts, _) => {
                 let name = self.details.name.clone();
                 let text = ui::fill(
                     s.delete_team_text,
@@ -675,7 +740,11 @@ impl TeamScreen {
                 let edited = editor.update(&self.core, s, m);
                 self.edited(edited)
             }
-            (Message::Confirm, Mode::Delete(_), _) => self.delete(),
+            (Message::Confirm, Mode::Delete(_), _) => self.delete(s),
+            (Message::ToggleVideos, Mode::Delete(_), _) => {
+                self.toggle_videos();
+                Outcome::Stay
+            }
             (Message::DeletePerson, Mode::Delete(Deletion::Player(_)), _) => self.delete_person(),
             (Message::Cancel, _, _) => {
                 self.mode = Mode::Browse;
@@ -715,6 +784,7 @@ impl TeamScreen {
                 | Message::NewMatch
                 | Message::Match(_)
                 | Message::DeleteMatch(_)
+                | Message::ToggleVideos
                 | Message::Week(_)
                 | Message::NextMatch
                 | Message::Import
@@ -729,6 +799,7 @@ impl TeamScreen {
                 Message::Form(_)
                 | Message::Confirm
                 | Message::DeletePerson
+                | Message::ToggleVideos
                 | Message::OtherTeam(_)
                 | Message::EditPlayer
                 | Message::DeletePlayer
@@ -796,7 +867,11 @@ impl TeamScreen {
         if let Mode::Delete(deletion) = &self.mode {
             let player = matches!(deletion, Deletion::Player(_));
             return match ck {
-                k if k == key!(enter) => self.delete(),
+                k if k == key!(enter) => self.delete(s),
+                k if k == key!(v) => {
+                    self.toggle_videos();
+                    Outcome::Stay
+                }
                 k if k == key!(a) && player => self.delete_person(),
                 k if k == BACK_KEY => {
                     self.mode = Mode::Browse;
@@ -995,10 +1070,9 @@ impl TeamScreen {
                 ("a".to_string(), s.delete_person.to_string()),
                 ("Esc".to_string(), s.cancel.to_string()),
             ],
-            (Mode::Delete(_), _) => vec![
-                ("Enter".to_string(), s.delete.to_string()),
-                ("Esc".to_string(), s.cancel.to_string()),
-            ],
+            (Mode::Delete(Deletion::Match(.., videos) | Deletion::Team(_, videos)), _) => {
+                video_removal::hints(videos, s)
+            }
             (Mode::Browse, _) if self.profile.is_some() => self.profile_hints(s),
             (Mode::Browse, panel) => {
                 let new = match panel {
@@ -1050,13 +1124,17 @@ impl TeamScreen {
                 Message::Cancel,
                 c,
             ),
-            Mode::Delete(deletion) => ui::confirm_deletion(
-                s,
-                &self.deletion_text(s, deletion),
-                Message::Confirm,
-                Message::Cancel,
-                c,
-            ),
+            Mode::Delete(deletion @ (Deletion::Match(.., videos) | Deletion::Team(_, videos))) => {
+                video_removal::question(
+                    videos,
+                    &self.deletion_text(s, deletion),
+                    Message::ToggleVideos,
+                    Message::Confirm,
+                    Message::Cancel,
+                    s,
+                    c,
+                )
+            }
             Mode::Browse if self.profile.is_none() => row![
                 container(self.info(s, c)).width(Length::FillPortion(2)),
                 container(self.players(s, c)).width(Length::FillPortion(3)),
@@ -1725,6 +1803,86 @@ mod tests {
         assert!(core.matches(team_id).unwrap().is_empty());
     }
 
+    /// The videos of what is deleted go only when chosen (off every time)
+    /// and after a second warning; removing a team, only those in the
+    /// archive.
+    #[test]
+    fn the_videos_go_with_a_match_or_a_team_when_asked() {
+        use crate::game::{self, MatchScreen};
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let core = app(&dir);
+        let team_id = core.tutorial_team().unwrap();
+        let date = chrono::DateTime::parse_from_rfc3339("2026-10-24T18:00:00+02:00").unwrap();
+        let held = dir.path().join("held.mp4");
+        let external = outside.path().join("external.mp4");
+        let with_videos = || {
+            std::fs::write(&held, b"video").unwrap();
+            std::fs::write(&external, b"video").unwrap();
+            let m = core.tutorial_match_form(team_id.clone(), date).unwrap();
+            let id = core.save_match(team_id.clone(), None, m).unwrap();
+            let files = [&held, &external]
+                .map(|p| scout4all_mobile::video::NewVideoFile {
+                    path: p.display().to_string(),
+                    name: p.file_name().unwrap().to_string_lossy().into_owned(),
+                })
+                .to_vec();
+            core.clone()
+                .video_review(
+                    team_id.clone(),
+                    id.clone(),
+                    scout4all_mobile::MatchSide::A,
+                    None,
+                )
+                .unwrap()
+                .add_files(files, 0)
+                .unwrap();
+            id
+        };
+
+        // the match from its page: the videos kept
+        let mut screen = MatchScreen::new(core.clone(), team_id.clone(), with_videos()).unwrap();
+        screen.update(s, game::Message::Delete);
+        assert!(screen.hints(s).iter().any(|(key, _)| key == "v"));
+        assert!(matches!(screen.key(s, key!(enter)), game::Outcome::Deleted));
+        assert!(held.is_file() && external.is_file());
+
+        // chosen: nothing before the second warning
+        let mut screen = MatchScreen::new(core.clone(), team_id.clone(), with_videos()).unwrap();
+        screen.update(s, game::Message::Delete);
+        screen.key(s, key!(v));
+        assert!(matches!(screen.key(s, key!(enter)), game::Outcome::Stay));
+        assert!(held.is_file());
+        assert_eq!(core.matches(team_id.clone()).unwrap().len(), 1);
+        assert!(matches!(screen.key(s, key!(enter)), game::Outcome::Deleted));
+        assert!(!held.exists() && !external.exists());
+        assert!(screen.not_deleted.is_none());
+
+        // from the list of the team
+        with_videos();
+        let mut team = TeamScreen::new(core.clone(), team_id.clone()).unwrap();
+        team.update(s, Message::DeleteMatch(0));
+        team.update(s, Message::ToggleVideos);
+        team.update(s, Message::Confirm);
+        assert_eq!(team.matches.len(), 1);
+        team.update(s, Message::Cancel);
+        // off again, asked again
+        team.update(s, Message::DeleteMatch(0));
+        team.update(s, Message::Confirm);
+        assert!(team.matches.is_empty());
+        assert!(held.is_file() && external.is_file());
+
+        with_videos();
+        let mut team = TeamScreen::new(core.clone(), team_id.clone()).unwrap();
+        team.update(s, Message::DeleteTeam);
+        team.key(s, key!(v));
+        assert!(matches!(team.key(s, key!(enter)), Outcome::Stay));
+        assert!(matches!(team.key(s, key!(enter)), Outcome::Back));
+        assert!(!held.exists());
+        assert!(external.is_file());
+    }
+
     /// ⌫ asks to delete the match chosen, Esc doesn't, Enter does; ⇧⌫
     /// asks for the team, and the team deleted goes back to the home.
     #[test]
@@ -2319,7 +2477,7 @@ mod tests {
         team.key(s, key!(right));
         team.key(s, key!(shift - backspace));
         team.key(s, key!(a));
-        assert!(matches!(team.mode, Mode::Delete(Deletion::Team(_))));
+        assert!(matches!(team.mode, Mode::Delete(Deletion::Team(..))));
     }
 
     /// h hides the team from the home and shows it there again; the hint

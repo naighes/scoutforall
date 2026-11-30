@@ -51,6 +51,7 @@ mod update;
 mod venue_choice;
 mod venues;
 mod video;
+mod video_removal;
 
 use scout4all_mobile::clock::{Clock, ClockExt, SystemClock};
 use {
@@ -1678,10 +1679,14 @@ impl App {
                 venues_go(screen.back_to.clone(), screen.key(s, ck))
             }
             (Message::Team(m), Screen::Team(screen)) => {
-                team_go(&screen.team_id.clone(), screen.update(s, m))
+                let outcome = screen.update(s, m);
+                self.error = screen.not_deleted.take().or(self.error.take());
+                team_go(&screen.team_id, outcome)
             }
             (Message::Key(ck), Screen::Team(screen)) => {
-                team_go(&screen.team_id.clone(), screen.key(s, ck))
+                let outcome = screen.key(s, ck);
+                self.error = screen.not_deleted.take().or(self.error.take());
+                team_go(&screen.team_id, outcome)
             }
             (Message::Training(m), Screen::Training(screen)) => {
                 training_go(&screen.team_id.clone(), screen.update(s, m))
@@ -1691,10 +1696,12 @@ impl App {
             }
             (Message::Match(m), Screen::Match(screen)) => {
                 let outcome = screen.update(s, m);
+                self.error = screen.not_deleted.take().or(self.error.take());
                 match_go(screen, outcome)
             }
             (Message::Key(ck), Screen::Match(screen)) => {
                 let outcome = screen.key(s, ck);
+                self.error = screen.not_deleted.take().or(self.error.take());
                 match_go(screen, outcome)
             }
             (Message::Stats(m), Screen::Stats(screen)) => {

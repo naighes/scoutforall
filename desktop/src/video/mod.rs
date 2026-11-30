@@ -32,6 +32,7 @@ use {
         strings::Strings,
         theme::{self, Colors, SIZE_SMALL},
         ui,
+        video_removal::{self, Removal},
     },
     iced::{
         Alignment, ContentFit, Element, Length,
@@ -116,6 +117,11 @@ pub enum Message {
     /// the file one place earlier (`true`) or later
     MoveFile(usize, bool),
     RemoveFile(usize),
+    /// the file taken off deleted too, or not
+    ToggleRemoved,
+    /// that removal confirmed, or given up
+    ConfirmRemoval,
+    CancelRemoval,
     /// the files added copied into the archive, or not
     CopyAdded,
     /// the files of the match outside the archive copied into it
@@ -278,6 +284,10 @@ fn told_said(told: &Told, s: &Strings) -> (Level, String) {
                 .collect();
             (Level::Warning, said.join("\n"))
         }
+        Told::NotDeleted(left) => (
+            Level::Error,
+            ui::fill(s.video_not_deleted, &[left.join(", ")]),
+        ),
         Told::Relinked(Relinked { found, left }) => {
             let count = usize::try_from(*found).unwrap_or(usize::MAX);
             let linked = (count > 0).then(|| s.count(s.relinked_files, count));
@@ -434,6 +444,9 @@ pub struct VideoScreen {
     copying: Option<Copying>,
     /// to know once the files changed
     told: Vec<Told>,
+    /// taking off a file the archive holds: its place, and whether to
+    /// delete it too
+    removing: Option<(usize, Removal)>,
     /// "video not made", in the language the montage was asked in
     not_made: &'static str,
 }
@@ -461,6 +474,8 @@ enum Told {
     UsedBy(Vec<(String, Vec<VideoUser>)>),
     /// the missing files found again in the folder chosen, and not
     Relinked(Relinked),
+    /// taken off the match, but not deleted: where they are, and why
+    NotDeleted(Vec<String>),
 }
 
 /// What the copies are made for.
@@ -578,6 +593,7 @@ impl VideoScreen {
             montage: None,
             summary: None,
             failed: None,
+            removing: None,
             copy_added: false,
             copying: None,
             told: vec![],
@@ -1566,9 +1582,10 @@ impl VideoScreen {
 
     /// The files saved in place of the ones there: played, the events
     /// lined up with them.
-    fn save_files(&mut self, files: Vec<VideoFile>) {
+    /// Whether the files were saved.
+    fn save_files(&mut self, files: Vec<VideoFile>) -> bool {
         let Some(profile) = &self.profile else {
-            return;
+            return false;
         };
         let profile = VideoProfile {
             files,
@@ -1585,9 +1602,87 @@ impl VideoScreen {
                     self.failed = Some(e.to_string());
                 }
                 self.after_start();
+                true
+            }
+            Err(e) => {
+                self.failed = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    /// The file at `i` asked to go: one the archive holds would stay there
+    /// unseen, so whether to delete it too is asked; of one outside only
+    /// the link goes, at once.
+    fn remove_asked(&mut self, i: usize) {
+        self.told.clear();
+        let side = match self.of_b {
+            Some(_) => MatchSide::B,
+            None => MatchSide::A,
+        };
+        let removable = self
+            .core
+            .clone()
+            .video_review(self.team_id.clone(), self.match_id.clone(), side, None)
+            .and_then(|review| review.removable_file(u32::try_from(i).unwrap_or(u32::MAX)));
+        match removable.map(|file| Removal::of(file.into_iter().collect())) {
+            Ok(removal) if removal.files.is_empty() => {
+                self.remove_file(i);
+            }
+            Ok(removal) => {
+                if self.player.is_some() && self.status.as_ref().is_some_and(|s| s.playing) {
+                    self.play_pause();
+                }
+                self.removing = Some((i, removal));
             }
             Err(e) => self.failed = Some(e.to_string()),
         }
+    }
+
+    /// Whether the file at `i` is off the match.
+    fn remove_file(&mut self, i: usize) -> bool {
+        let mut files = self.files();
+        if i >= files.len() {
+            return false;
+        }
+        files.remove(i);
+        self.save_files(files)
+    }
+
+    /// The removal confirmed: the file off the match, then deleted when
+    /// asked and warned a second time.
+    fn confirm_removal(&mut self) {
+        let Some((i, removal)) = &mut self.removing else {
+            return;
+        };
+        let i = *i;
+        let Some(doomed) = removal.confirm() else {
+            return;
+        };
+        self.removing = None;
+        if self.remove_file(i) {
+            let left = video_removal::delete(doomed);
+            if !left.is_empty() {
+                self.told.push(Told::NotDeleted(left));
+            }
+        }
+    }
+
+    fn toggle_removed(&mut self) {
+        if let Some((_, removal)) = &mut self.removing {
+            removal.toggle();
+        }
+    }
+
+    /// The keys of the question on the file taken off.
+    fn removal_key(&mut self, ck: KeyCombination) -> Outcome {
+        match ck {
+            k if k == key!(enter) => self.confirm_removal(),
+            k if k == key!(v) => self.toggle_removed(),
+            k if k == BACK_KEY => self.removing = None,
+            _ => {}
+        }
+        Outcome::Stay
     }
 
     fn files(&self) -> Vec<VideoFile> {
@@ -1816,6 +1911,13 @@ impl VideoScreen {
 
     pub fn update(&mut self, message: Message) -> Outcome {
         match message {
+            // the question on a file taken off answered before anything
+            Message::Chosen(_)
+            | Message::MoveFile(..)
+            | Message::RemoveFile(_)
+            | Message::PlayPause
+            | Message::OtherMatch(_)
+                if self.removing.is_some() => {}
             Message::Tick => return self.tick(),
             Message::Allocated(frame, handle, allocation) => {
                 self.allocated(frame, handle, allocation)
@@ -1839,14 +1941,10 @@ impl VideoScreen {
                 let files = files::moved(&self.files(), i, earlier);
                 self.save_files(files);
             }
-            Message::RemoveFile(i) => {
-                self.told.clear();
-                let mut files = self.files();
-                if i < files.len() {
-                    files.remove(i);
-                    self.save_files(files);
-                }
-            }
+            Message::RemoveFile(i) => self.remove_asked(i),
+            Message::ToggleRemoved => self.toggle_removed(),
+            Message::ConfirmRemoval => self.confirm_removal(),
+            Message::CancelRemoval => self.removing = None,
             Message::CopyAdded => self.toggle_copy_added(),
             Message::CopyFiles if !self.copying() => self.copy_files(),
             Message::CopyFiles => {}
@@ -1941,6 +2039,9 @@ impl VideoScreen {
     }
 
     pub fn key(&mut self, ck: KeyCombination) -> Outcome {
+        if self.removing.is_some() {
+            return self.removal_key(ck);
+        }
         // the seconds being written take the keys; Esc leaves them
         if self.margin_text.is_some() {
             if ck == BACK_KEY {
@@ -2026,6 +2127,19 @@ impl VideoScreen {
     /// Backspace, said in the tips of their buttons) left out,
     /// for the bar to fit.
     pub fn hints(&self, s: &Strings) -> Vec<(String, String)> {
+        if let Some((_, removal)) = &self.removing {
+            let yes = match removal.warned {
+                true => s.video_delete_yes,
+                false => s.remove,
+            };
+            return video_removal::hints(removal, s)
+                .into_iter()
+                .map(|(key, what)| match key.as_str() {
+                    "Enter" => (key, yes.to_string()),
+                    _ => (key, what),
+                })
+                .collect();
+        }
         if self.margin_text.is_some() {
             return vec![
                 ("0–9".to_string(), s.clip_margins_explained.to_string()),
@@ -2101,6 +2215,16 @@ impl VideoScreen {
     }
 
     pub fn view<'a>(&'a self, s: &'static Strings, c: Colors) -> Element<'a, Message> {
+        if let Some((_, removal)) = &self.removing {
+            return video_removal::file_question(
+                removal,
+                Message::ToggleRemoved,
+                Message::ConfirmRemoval,
+                Message::CancelRemoval,
+                s,
+                c,
+            );
+        }
         let missing = (!self.missing.is_empty())
             .then(|| files::not_found(&self.files(), &self.paths(), &self.missing, s));
         let notice: Option<String> = match (&self.profile, missing, &self.error, &self.status) {
@@ -3619,6 +3743,52 @@ pub(crate) mod screen_tests {
         );
         assert!(original.exists());
         assert!(screen.told.is_empty() && screen.failed.is_none());
+    }
+
+    /// Taking off a file the archive holds asks whether to delete it: off
+    /// every time, then a second warning; Esc leaves everything. One
+    /// outside goes at once, only the link.
+    #[test]
+    fn a_file_of_the_archive_taken_off_and_deleted_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let held = dir.path().join("held.mp4");
+        let external = outside.path().join("external.mp4");
+        std::fs::write(&held, b"video").unwrap();
+        std::fs::write(&external, b"video").unwrap();
+        let mut screen = with_file(&dir, "held.mp4");
+        screen.update(Message::RemoveFile(0));
+        assert!(screen.removing.is_some());
+        screen.key(BACK_KEY);
+        assert!(screen.removing.is_none());
+        assert_eq!(saved(&screen), ["held.mp4"]);
+
+        // only taken off
+        screen.update(Message::RemoveFile(0));
+        screen.key(key!(enter));
+        assert!(saved(&screen).is_empty());
+        assert!(held.is_file());
+
+        screen.update(Message::Chosen(vec![external.clone()]));
+        screen.update(Message::RemoveFile(0));
+        assert!(screen.removing.is_none() && saved(&screen).is_empty());
+        assert!(external.is_file());
+
+        screen.update(Message::Chosen(vec![held.clone()]));
+        screen.update(Message::RemoveFile(0));
+        screen.key(key!(v));
+        screen.key(key!(enter));
+        assert!(held.is_file(), "not before the second warning");
+        assert_eq!(saved(&screen), ["held.mp4"]);
+        screen.key(BACK_KEY);
+        assert_eq!(saved(&screen), ["held.mp4"]);
+        screen.update(Message::RemoveFile(0));
+        screen.update(Message::ToggleRemoved);
+        screen.update(Message::ConfirmRemoval);
+        screen.update(Message::ConfirmRemoval);
+        assert!(saved(&screen).is_empty() && screen.told.is_empty());
+        assert!(!held.exists());
+        assert!(dir.path().join("held.mp4.trashed").is_file() || cfg!(windows));
     }
 
     /// The files already of the match copied when asked: only the ones
