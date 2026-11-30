@@ -115,6 +115,15 @@ pub struct SharedVideo {
     pub users: Vec<VideoUser>,
 }
 
+/// What looking for the missing files of the video found.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Relinked {
+    /// how many are linked again
+    pub found: u32,
+    /// the ones still missing, as the user knows them
+    pub left: Vec<String>,
+}
+
 /// Where the events are lined up with the video from.
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum VideoAlignment {
@@ -479,6 +488,86 @@ impl Scout4All {
     }
 }
 
+/// `files` with the ones saved as one of `missing` pointing to their file
+/// among `candidates`: the one named as the end of the path, which a file
+/// moved keeps (`a (2).mp4` of a copy), or else as the user knows it. The
+/// files the video has already are not candidates; one wanted by two
+/// missing files, or two with the same name, are left.
+fn relinked(
+    files: &[VideoFile],
+    missing: &[String],
+    candidates: &[NewVideoFile],
+) -> Vec<VideoFile> {
+    let free: Vec<&NewVideoFile> = candidates
+        .iter()
+        .filter(|c| !files.iter().any(|f| f.path == c.path))
+        .collect();
+    let named = |name: &str| match free
+        .iter()
+        .filter(|c| c.name == name)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        [] => None,
+        [one] => Some(Some(**one)),
+        _ => Some(None),
+    };
+    let wanted: Vec<Option<&NewVideoFile>> = files
+        .iter()
+        .map(|f| {
+            missing
+                .contains(&f.path)
+                .then(|| {
+                    named(&file_name(&f.path))
+                        .or_else(|| f.name.as_deref().and_then(named))
+                        .flatten()
+                })
+                .flatten()
+        })
+        .collect();
+    files
+        .iter()
+        .zip(&wanted)
+        .map(|(f, found)| match found {
+            Some(c) if wanted.iter().flatten().filter(|o| o.path == c.path).count() == 1 => {
+                VideoFile {
+                    path: c.path.clone(),
+                    name: f.name.clone().or_else(|| Some(c.name.clone())),
+                    ..f.clone()
+                }
+            }
+            _ => f.clone(),
+        })
+        .collect()
+}
+
+impl VideoReview {
+    /// Looks in `folder` (not in its folders) for the missing files of the
+    /// match, for the apps written in Rust (`relink`).
+    pub fn relink_in(&self, folder: &Path) -> Result<Relinked, MobileError> {
+        let failed = |e: std::io::Error| MobileError::Failed {
+            reason: e.to_string(),
+        };
+        let archive = self.core.archive_folder();
+        let candidates = std::fs::read_dir(folder)
+            .map_err(failed)?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file())
+            .filter_map(|path| {
+                // a name that isn't text couldn't be saved
+                path.to_str()?;
+                Some(NewVideoFile {
+                    name: path.file_name()?.to_str()?.to_string(),
+                    path: video::stored_path(archive, &path),
+                })
+            })
+            .collect();
+        let missing = self.missing_files().into_iter().map(|f| f.path).collect();
+        self.relink(missing, candidates)
+    }
+}
+
 #[uniffi::export]
 impl VideoReview {
     /// Whether a newer version wrote the profile: shown, not changed.
@@ -612,6 +701,53 @@ impl VideoReview {
             true => Ok(()),
             false => self.save(&mut st, VideoProfile { files, ..profile }),
         }
+    }
+
+    /// The files not found where they are saved, for `relink`. Of the
+    /// documents of Android only the app can tell: none of them here.
+    pub fn missing_files(&self) -> Vec<VideoFileRow> {
+        self.files()
+            .into_iter()
+            .filter(|f| !video::is_document(&f.path) && !Path::new(&f.source).is_file())
+            .collect()
+    }
+
+    /// The files of this match saved as one of `missing` found again by
+    /// name among `candidates`, the files of the folder chosen: only where
+    /// they are changes, and only here. Left missing without a file of
+    /// their name, or when it isn't clear which one is theirs.
+    pub fn relink(
+        &self,
+        missing: Vec<String>,
+        candidates: Vec<NewVideoFile>,
+    ) -> Result<Relinked, MobileError> {
+        let mut st = self.state();
+        let Some(profile) = st.profile.clone() else {
+            return Ok(Relinked {
+                found: 0,
+                left: vec![],
+            });
+        };
+        let files = relinked(&profile.files, &missing, &candidates);
+        let (found, left): (Vec<_>, Vec<_>) = profile
+            .files
+            .iter()
+            .zip(&files)
+            .filter(|(before, _)| missing.contains(&before.path))
+            .partition(|(before, after)| before.path != after.path);
+        let outcome = Relinked {
+            found: count_of(found.len()),
+            left: left
+                .into_iter()
+                .map(|(f, _)| f.name.clone().unwrap_or_else(|| file_name(&f.path)))
+                .collect(),
+        };
+        if outcome.found > 0 {
+            // the durations read again by the player
+            st.durations.clear();
+            self.save(&mut st, VideoProfile { files, ..profile })?;
+        }
+        Ok(outcome)
     }
 
     /// The names of files that have none, the others left as they are:
@@ -1504,6 +1640,119 @@ pub(crate) mod tests {
         assert_eq!(again.files().len(), 1);
         again.remove_file(5).unwrap();
         assert_eq!(again.files().len(), 1);
+    }
+
+    /// The missing files of the match found by name in the folder chosen:
+    /// only their paths changed, the other match using one left as it was.
+    #[test]
+    fn the_missing_files_found_in_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let (_, other_team, other) = imported(&dir);
+        let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let at = |dir: &tempfile::TempDir, name: &str| dir.path().join(name).display().to_string();
+        let added = |name: &str| NewVideoFile {
+            path: at(&old, name),
+            name: name.to_string(),
+        };
+        let review = |team: &str, m: &str| {
+            app.clone()
+                .video_review(team.into(), m.into(), MatchSide::A, None)
+                .unwrap()
+        };
+        std::fs::write(at(&old, "here.mp4"), b"here").unwrap();
+        let one = review(&team, &m);
+        one.add_files(
+            vec![
+                added("20150125 175442.mp4"),
+                added("b.mp4"),
+                added("here.mp4"),
+            ],
+            0,
+        )
+        .unwrap();
+        review(&other_team, &other)
+            .add_files(vec![added("b.mp4")], 0)
+            .unwrap();
+        let before = one.files();
+        let missing: Vec<String> = one.missing_files().into_iter().map(|f| f.name).collect();
+        assert_eq!(missing, ["20150125 175442.mp4", "b.mp4"]);
+
+        // one of the two there, with one the video has already
+        std::fs::write(at(&new, "b.mp4"), b"b").unwrap();
+        std::fs::write(at(&new, "here.mp4"), b"copy").unwrap();
+        let outcome = one.relink_in(new.path()).unwrap();
+        assert_eq!(
+            outcome,
+            Relinked {
+                found: 1,
+                left: vec!["20150125 175442.mp4".into()]
+            }
+        );
+        let paths: Vec<String> = one.files().into_iter().map(|f| f.path).collect();
+        assert_eq!(
+            paths,
+            [
+                before[0].path.clone(),
+                at(&new, "b.mp4"),
+                at(&old, "here.mp4")
+            ]
+        );
+        assert_eq!(
+            review(&other_team, &other).files()[0].path,
+            at(&old, "b.mp4")
+        );
+
+        // in the folder of the archive, saved relative to it
+        let inside = dir.path().join("moved");
+        std::fs::create_dir(&inside).unwrap();
+        std::fs::write(inside.join("20150125 175442.mp4"), b"a").unwrap();
+        assert_eq!(one.relink_in(&inside).unwrap().found, 1);
+        assert_eq!(one.files()[0].path, "moved/20150125 175442.mp4");
+        assert_eq!(one.files()[0].start, before[0].start);
+        assert!(one.missing_files().is_empty());
+
+        assert!(one.relink_in(&dir.path().join("nowhere")).is_err());
+    }
+
+    /// The end of the path before the name; nothing when it isn't clear.
+    #[test]
+    fn the_file_of_a_missing_one() {
+        let kept = |path: &str, name: &str| VideoFile {
+            path: path.to_string(),
+            name: Some(name.to_string()),
+            start: None,
+        };
+        let there = |path: &str, name: &str| NewVideoFile {
+            path: path.to_string(),
+            name: name.to_string(),
+        };
+        let paths = |files: &[VideoFile], candidates: &[NewVideoFile]| -> Vec<String> {
+            let missing: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+            relinked(files, &missing, candidates)
+                .into_iter()
+                .map(|f| f.path)
+                .collect()
+        };
+        let copy = [kept(".videos/a (2).mp4", "a.mp4")];
+        let both = [
+            there("/n/a.mp4", "a.mp4"),
+            there("/n/a (2).mp4", "a (2).mp4"),
+        ];
+        assert_eq!(paths(&copy, &both), ["/n/a (2).mp4"]);
+        assert_eq!(paths(&copy, &both[..1]), ["/n/a.mp4"]);
+        // a document of Android, found by its name
+        let document = [kept("content://media/document/video%3A1", "a.mp4")];
+        assert_eq!(
+            paths(&document, &[there("content://tree/new", "a.mp4")]),
+            ["content://tree/new"]
+        );
+        // two missing with the same name, one file: whose?
+        let twins = [kept("/o/1/a.mp4", "a.mp4"), kept("/o/2/a.mp4", "a.mp4")];
+        assert_eq!(paths(&twins, &both[..1]), ["/o/1/a.mp4", "/o/2/a.mp4"]);
+        // two files with the name of one missing: which?
+        let two = [there("content://1", "a.mp4"), there("content://2", "a.mp4")];
+        assert_eq!(paths(&document, &two), [document[0].path.clone()]);
     }
 
     /// The same video chosen for two matches: each told of the other.
