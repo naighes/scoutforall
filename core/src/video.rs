@@ -296,6 +296,16 @@ pub trait VideoProfiles: Send + Sync {
     ) -> Result<(), AppError>;
 }
 
+/// The extensions of a video, the raw one of a recording cut short too.
+const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "m4v", "mov", "mkv", "avi", "webm", "ts", "h264"];
+
+/// Whether the name is of a video.
+pub fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| VIDEO_EXTENSIONS.iter().any(|v| v.eq_ignore_ascii_case(e)))
+}
+
 /// When the file starts, from its name: the date and the time, as
 /// `YYYYMMDD HHMMSS` (e.g. `20261101 175252.mp4`, `VID_20261101_175252.mp4`),
 /// in the time zone of `offset` (the cameras write the local time).

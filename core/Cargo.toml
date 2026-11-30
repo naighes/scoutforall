@@ -31,6 +31,8 @@ rusqlite.workspace = true
 rustc-hash = "2"
 serde.workspace = true
 serde_json.workspace = true
+# the copies of the videos verified
+sha2 = "0.11"
 thiserror.workspace = true
 tokio.workspace = true
 typst.workspace = true

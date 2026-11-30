@@ -4043,15 +4043,6 @@ pub struct LocalArchiveVideos {
     pub bytes: u64,
 }
 
-/// The extensions of a video, the raw one of a recording cut short too.
-const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "m4v", "mov", "mkv", "avi", "webm", "ts", "h264"];
-
-fn is_video(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| VIDEO_EXTENSIONS.iter().any(|v| v.eq_ignore_ascii_case(e)))
-}
-
 /// The videos under `folder`, links not followed; none without it. What
 /// can't be read isn't counted.
 fn videos_under(folder: &Path) -> LocalArchiveVideos {
@@ -4061,7 +4052,9 @@ fn videos_under(folder: &Path) -> LocalArchiveVideos {
         .flatten()
         .map(|entry| match (entry.file_type(), entry.metadata()) {
             (Ok(kind), _) if kind.is_dir() => videos_under(&entry.path()),
-            (Ok(kind), Ok(file)) if kind.is_file() && is_video(&entry.path()) => {
+            (Ok(kind), Ok(file))
+                if kind.is_file() && scout4all_core::video::is_video(&entry.path()) =>
+            {
                 LocalArchiveVideos {
                     count: 1,
                     bytes: file.len(),

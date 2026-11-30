@@ -28,9 +28,6 @@ use {
 };
 
 const CONFIG_FILE: &str = "live.json";
-/// In the folder of an archive; hidden, as the versions before the archives
-/// would take it for a team in the data folder.
-const ARCHIVE_VIDEOS: &str = ".videos";
 const SIDECAR_EXTENSION: &str = "json";
 
 /// The source chosen last time, on this computer.
@@ -184,7 +181,7 @@ impl LiveConfig {
     pub fn folder(&self, archive: &Path) -> PathBuf {
         self.folder
             .clone()
-            .unwrap_or_else(|| archive.join(ARCHIVE_VIDEOS))
+            .unwrap_or_else(|| archive.join(scout4all_core::storage::layout::VIDEOS))
     }
 
     /// Where recordings may have been left raw: where they go, and where

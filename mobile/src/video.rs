@@ -14,6 +14,7 @@ use chrono::FixedOffset;
 use scout4all_core::{
     shapes::{enums::PhaseEnum, r#match::MatchEntry},
     video::{self, Anchor, AnchorSource, EventRef, StoredProfile, VideoFile, VideoProfile},
+    video_copy::{self, Content, CopyError},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -241,6 +242,19 @@ struct Review {
     picked: Option<Vec<EventRef>>,
 }
 
+fn content(size: u64, sha256: &str) -> Content {
+    Content {
+        size,
+        digest: sha256.to_ascii_lowercase(),
+    }
+}
+
+fn copy_failed(e: CopyError) -> MobileError {
+    MobileError::Failed {
+        reason: e.to_string(),
+    }
+}
+
 #[uniffi::export]
 impl Scout4All {
     /// The video of the match: all its events, or only the ones the pick
@@ -348,6 +362,62 @@ impl Scout4All {
             .collect())
     }
 
+    /// Whether a copy of a video named `name` of `size` bytes may be in
+    /// the archive already: then the app reads the original to compare
+    /// them (`reusable_video`) before copying it.
+    pub fn video_may_reuse(&self, name: String, size: u64) -> bool {
+        video_copy::may_reuse(self.archive_folder(), &name, size)
+    }
+
+    /// The path to save of the copy already in the archive with the name
+    /// and the content (`sha256` in hexadecimal), if any.
+    pub fn reusable_video(
+        &self,
+        name: String,
+        size: u64,
+        sha256: String,
+    ) -> Result<Option<String>, MobileError> {
+        let content = content(size, &sha256);
+        video_copy::reusable(self.archive_folder(), &name, &content, &mut |_| true)
+            .map_err(copy_failed)
+    }
+
+    /// The temporary file the app writes a copy of `size` bytes to, `free`
+    /// bytes left on the disk (refused without room): then
+    /// `finish_video_copy`, or deleted by the app to cancel. One copy at a
+    /// time.
+    pub fn start_video_copy(
+        &self,
+        name: String,
+        size: u64,
+        free: u64,
+    ) -> Result<String, MobileError> {
+        video_copy::start(self.archive_folder(), &name, size, free)
+            .map(|part| part.to_string_lossy().into_owned())
+            .map_err(copy_failed)
+    }
+
+    /// The copy written to `part`, verified against the size and the
+    /// `sha256` of the original and given its name: the path to save, for
+    /// `add_files` or `use_copy`.
+    pub fn finish_video_copy(
+        &self,
+        part: String,
+        name: String,
+        size: u64,
+        sha256: String,
+    ) -> Result<String, MobileError> {
+        let content = content(size, &sha256);
+        video_copy::finish(
+            self.archive_folder(),
+            Path::new(&part),
+            &name,
+            &content,
+            &mut |_| true,
+        )
+        .map_err(copy_failed)
+    }
+
     /// Whether the match has files of its video.
     pub fn has_video(&self, team_id: String, match_id: String) -> Result<bool, MobileError> {
         let (_, stored) = self.video(&team_id, &match_id)?;
@@ -379,6 +449,18 @@ impl Scout4All {
 }
 
 impl Scout4All {
+    /// Copies the file `source` into the archive, for the apps written in
+    /// Rust: the path to save (`video_copy::copy`).
+    pub fn copy_video(
+        &self,
+        source: &Path,
+        name: &str,
+        free: u64,
+        proceed: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<String, CopyError> {
+        video_copy::copy(self.archive_folder(), source, name, free, proceed)
+    }
+
     /// The logos of the teams of the match, as the team of `the_match`
     /// sees them (of the side B, its own first).
     pub fn video_logos(&self, the_match: &MatchEntry) -> Result<VideoLogos, MobileError> {
@@ -500,6 +582,30 @@ impl VideoReview {
         // the durations read again by the player
         st.durations.clear();
         self.save(&mut st, VideoProfile { files, ..profile })
+    }
+
+    /// The file saved as `path` is the copy saved as `copy` from now on:
+    /// the same video, where it was and with what is known of it.
+    pub fn use_copy(&self, path: String, copy: String) -> Result<(), MobileError> {
+        let mut st = self.state();
+        let Some(profile) = st.profile.clone() else {
+            return Ok(());
+        };
+        let files: Vec<VideoFile> = profile
+            .files
+            .iter()
+            .map(|f| match f.path == path {
+                true => VideoFile {
+                    path: copy.clone(),
+                    ..f.clone()
+                },
+                false => f.clone(),
+            })
+            .collect();
+        match files == profile.files {
+            true => Ok(()),
+            false => self.save(&mut st, VideoProfile { files, ..profile }),
+        }
     }
 
     /// The names of files that have none, the others left as they are:
@@ -1497,6 +1603,56 @@ mod tests {
                 (document.to_string(), document.to_string(), false),
             ]
         );
+    }
+
+    /// The match points to the copy only once made and verified, with the
+    /// name and the start of the file it was; the original is left there.
+    #[test]
+    fn a_file_of_the_video_copied_into_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let review = app
+            .clone()
+            .video_review(team, m, MatchSide::A, None)
+            .unwrap();
+        let source = dir.path().join("20261101 175252.mp4");
+        std::fs::write(&source, b"first").unwrap();
+        let path = source.display().to_string();
+        review
+            .add_files(
+                vec![NewVideoFile {
+                    path: path.clone(),
+                    name: file_name(&path),
+                }],
+                0,
+            )
+            .unwrap();
+        let before = review.files().remove(0);
+        let name = before.name.clone();
+        let part = app.start_video_copy(name.clone(), 5, 5).unwrap();
+        std::fs::write(&part, b"first").unwrap();
+        assert_eq!(review.files(), std::slice::from_ref(&before));
+        let digest = "A7937B64B8CAA58F03721BB6BACF5C78CB235FEBE0E70B1B84CD99541461A08E";
+        let copy = app
+            .finish_video_copy(part, name.clone(), 5, digest.to_string())
+            .unwrap();
+        assert!(app.video_may_reuse(name.clone(), 5));
+        assert_eq!(
+            app.reusable_video(name.clone(), 5, digest.to_string())
+                .unwrap(),
+            Some(copy.clone())
+        );
+        assert_eq!(
+            app.copy_video(&source, &name, 0, &mut |_| true).unwrap(),
+            copy
+        );
+        review.use_copy(path, copy.clone()).unwrap();
+        let after = review.files().remove(0);
+        assert_eq!(
+            (after.path, after.in_archive, after.name, after.start),
+            (copy, true, before.name, before.start)
+        );
+        assert!(source.exists());
     }
 
     /// Tied by hand, the events line up with the video; shifted, back to

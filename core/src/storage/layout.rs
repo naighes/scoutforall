@@ -55,6 +55,9 @@ pub const UPLOAD_QUEUE: &str = UPLOAD_QUEUE_FILE_NAME;
 /// a team to the versions before them.
 pub const ARCHIVES: &str = ".archives";
 
+/// The videos an archive holds (copies, recordings), in its folder.
+pub const VIDEOS: &str = ".videos";
+
 pub fn archive_folder(archive_id: &Uuid) -> String {
     format!("{ARCHIVES}/{archive_id}")
 }
