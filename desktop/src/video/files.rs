@@ -66,11 +66,12 @@ pub fn not_found(files: &[VideoFile], paths: &[PathBuf], missing: &[usize], s: &
 
 /// A file a line: its place, its name, when it starts, how long it is,
 /// the buttons to show it where it is (not for the `missing`), to move it
-/// or take it out.
+/// or take it out; neither while `busy` copying them.
 pub fn view<'a>(
     files: &[VideoFile],
     durations_ms: &[u64],
     missing: &[usize],
+    busy: bool,
     s: &'static Strings,
     c: Colors,
 ) -> Element<'a, Message> {
@@ -111,16 +112,16 @@ pub fn view<'a>(
                 .color(c.muted),
             show,
             arrow(
-                (i > 0).then_some(Message::MoveFile(i, true)),
+                (i > 0 && !busy).then_some(Message::MoveFile(i, true)),
                 "↑",
                 s.move_earlier
             ),
             arrow(
-                (i + 1 < count).then_some(Message::MoveFile(i, false)),
+                (i + 1 < count && !busy).then_some(Message::MoveFile(i, false)),
                 "↓",
                 s.move_later
             ),
-            arrow(Some(Message::RemoveFile(i)), "✕", s.remove),
+            arrow((!busy).then_some(Message::RemoveFile(i)), "✕", s.remove),
         ]
         .spacing(8)
         .align_y(Alignment::Center)

@@ -512,6 +512,14 @@ impl App {
     /// nor while the app updates itself (it starts again anyway).
     fn change_archive(&mut self, archive: Option<String>) -> Task<Message> {
         let open = self.core.open_archive();
+        if matches!(&self.screen, Screen::Video(screen) if screen.copying()) {
+            // the screen says why: not behind the settings
+            self.close_settings();
+            if let Screen::Video(screen) = &mut self.screen {
+                screen.refuse_leaving(self.strings);
+            }
+            return Task::none();
+        }
         match (&self.update, &self.recorder) {
             (Update::Installing(_), _) => Task::none(),
             (_, Some(_)) => {
@@ -574,6 +582,15 @@ impl App {
 
     /// Opens the screen `go` leads to; an error stays on the one shown.
     fn go(&mut self, go: Go) -> Task<Message> {
+        // a copy of videos isn't left behind
+        match (&mut self.screen, &go) {
+            (_, Go::Stay | Go::VideoFrame(_)) => {}
+            (Screen::Video(screen), _) if screen.copying() => {
+                screen.refuse_leaving(self.strings);
+                return Task::none();
+            }
+            _ => {}
+        }
         let core = self.core.clone();
         // what the screen opened asks for next
         let mut then = None;

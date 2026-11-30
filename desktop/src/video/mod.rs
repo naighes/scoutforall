@@ -16,6 +16,7 @@
 //! over the video (`Panel`), opened by their buttons: the video keeps its
 //! size. The profile (`video.json`) is saved next to the match.
 
+mod copy;
 mod files;
 mod list;
 mod margins;
@@ -46,14 +47,15 @@ use {
             self, Anchor, AnchorSource, EventRef, StoredProfile, TimeEffect, VideoFile,
             VideoProfile,
         },
+        video_copy::CopyError,
     },
     scout4all_keys::{BACK_KEY, KeyCombination, key},
     scout4all_mobile::{
         MatchClips, MatchSide, MobileError, Origins, Scout4All, VideoEvent,
         strip::{ClipSpan, StripClick, clip_spans},
         video::{
-            Piece, VideoStanding as Standing, current, event_ref, inside, own_ref, parse_time,
-            pieces, standing, target, uncorrected, written,
+            Piece, VideoStanding as Standing, VideoUser, current, event_ref, inside, own_ref,
+            parse_time, pieces, standing, target, uncorrected, written,
         },
     },
     std::{
@@ -114,6 +116,12 @@ pub enum Message {
     /// the file one place earlier (`true`) or later
     MoveFile(usize, bool),
     RemoveFile(usize),
+    /// the files added copied into the archive, or not
+    CopyAdded,
+    /// the files of the match outside the archive copied into it
+    CopyFiles,
+    /// the copy no longer wanted
+    StopCopy,
     /// the file shown in the file manager
     ShowFile(usize),
     /// a frame ready to be drawn at once, if it could be
@@ -205,6 +213,66 @@ fn left_out_said(left_out: &[(String, LeftOut)], s: &Strings) -> Option<String> 
         })
         .collect();
     (!said.is_empty()).then(|| ui::fill(s.montage_left_out, &[said.join(", ")]))
+}
+
+fn not_said(added: bool, files: Vec<(String, CopyError)>) -> Option<Told> {
+    (!files.is_empty()).then_some(Told::NotCopied { added, files })
+}
+
+/// A file known only by where it is saved.
+fn at(path: &str) -> VideoFile {
+    VideoFile {
+        path: path.to_string(),
+        name: None,
+        start: None,
+    }
+}
+
+fn no_space_said(needed: u64, free: u64, s: &Strings) -> String {
+    let size = crate::archive_list::size;
+    ui::fill(s.copy_no_space, &[size(needed), size(free)])
+}
+
+fn why_said(e: &CopyError, s: &Strings) -> String {
+    match e {
+        CopyError::NoSpace { needed, free } => no_space_said(*needed, *free, s),
+        CopyError::Mismatch => s.copy_mismatch.to_string(),
+        e => e.to_string(),
+    }
+}
+
+fn told_said(told: &Told, s: &Strings) -> (Level, String) {
+    match told {
+        Told::NoSpace { needed, free } => (Level::Error, no_space_said(*needed, *free, s)),
+        Told::NotCopied { added, files } => {
+            let said: Vec<String> = files
+                .iter()
+                .map(|(name, e)| format!("{name} ({})", why_said(e, s)))
+                .collect();
+            let what = match added {
+                true => s.not_copied_not_added,
+                false => s.not_copied,
+            };
+            (Level::Error, ui::fill(what, &[said.join(", ")]))
+        }
+        Told::Originals(paths) => (
+            Level::Info,
+            ui::fill(s.copied_originals, &[paths.join(", ")]),
+        ),
+        Told::UsedBy(files) => {
+            let said: Vec<String> = files
+                .iter()
+                .map(|(name, users)| {
+                    let users: Vec<String> = users
+                        .iter()
+                        .map(|u| format!("{} – {} ({})", u.team, u.opponent, s.day(&u.day)))
+                        .collect();
+                    ui::fill(s.video_used_by, &[name.clone(), users.join(", ")])
+                })
+                .collect();
+            (Level::Warning, said.join("\n"))
+        }
+    }
 }
 
 /// The piece of the video of an action, after its card: what it is, who,
@@ -343,8 +411,44 @@ pub struct VideoScreen {
     /// why the video of the actions picked wasn't made
     /// what went wrong saving or making something: the app tells it
     failed: Option<String>,
+    /// the files added are copied into the archive, as last chosen
+    copy_added: bool,
+    copying: Option<Copying>,
+    /// to know once the files changed
+    told: Vec<Told>,
     /// "video not made", in the language the montage was asked in
     not_made: &'static str,
+}
+
+/// Files being copied into the archive, and what for.
+struct Copying {
+    job: copy::Job,
+    count: usize,
+    then: Then,
+}
+
+/// What to know once files were added or copied.
+enum Told {
+    /// not started: the disk hasn't room
+    NoSpace { needed: u64, free: u64 },
+    /// the ones not copied, and why; `added` when they were being added,
+    /// so they aren't
+    NotCopied {
+        added: bool,
+        files: Vec<(String, CopyError)>,
+    },
+    /// copied: the originals where they were
+    Originals(Vec<String>),
+    /// used by other matches of the archive too: a file and its matches
+    UsedBy(Vec<(String, Vec<VideoUser>)>),
+}
+
+/// What the copies are made for.
+enum Then {
+    /// the files chosen, to add: the ones with `true` copied, in this order
+    Add(Vec<(VideoFile, bool)>),
+    /// files of the match, to point to their copies, in this order
+    Replace(Vec<VideoFile>),
 }
 
 /// The matches of a team with actions picked in its statistics, each with
@@ -454,8 +558,12 @@ impl VideoScreen {
             montage: None,
             summary: None,
             failed: None,
+            copy_added: false,
+            copying: None,
+            told: vec![],
             not_made: "",
         };
+        screen.copy_added = copy::chosen(&screen.dir);
         screen.margins = Margins::read(&screen.dir);
         // the durations of the files first: the events in them
         screen.open_player();
@@ -528,6 +636,9 @@ impl VideoScreen {
     /// The match `at` of the tour in place of this one, its first action
     /// played; the mode, the speed and the own window kept.
     fn open_match(&mut self, at: usize) {
+        if self.copying() {
+            return;
+        }
         let (Some(tour), Some(clips)) = (self.tour.take(), &self.clips) else {
             return;
         };
@@ -1267,6 +1378,7 @@ impl VideoScreen {
     /// its way.
     pub fn awake(&self) -> bool {
         self.montage.is_some()
+            || self.copying()
             || self.player.is_some()
                 && (self.status.as_ref().is_some_and(|s| s.playing)
                     || Instant::now() < self.awake_until)
@@ -1276,8 +1388,20 @@ impl VideoScreen {
         self.awake_until = Instant::now() + AWAKE;
     }
 
+    /// Whether files are being copied into the archive: the screen isn't
+    /// left, nor the files changed.
+    pub fn copying(&self) -> bool {
+        self.copying.is_some()
+    }
+
+    /// Said when asked to leave while copying.
+    pub fn refuse_leaving(&mut self, s: &Strings) {
+        self.failed = Some(s.copy_in_progress.to_string());
+    }
+
     /// The frame of the player, to allocate once it's a new one.
     fn tick(&mut self) -> Outcome {
+        self.copied();
         if let Some(made) = self.montage.as_ref().and_then(|m| m.progress().result) {
             self.montage = None;
             match made {
@@ -1431,19 +1555,221 @@ impl VideoScreen {
             .unwrap_or_default()
     }
 
-    /// The files chosen, with when each starts from its name.
+    /// The files chosen, with when each starts from its name: added at
+    /// once, or after their copies into the archive when asked for.
     fn chosen(&mut self, paths: &[PathBuf]) {
         let offset = *self.the_match.date.offset();
-        let new = paths
+        let archive = self.core.archive_folder();
+        let there = self.files();
+        let new: Vec<(VideoFile, bool)> = paths
             .iter()
-            .map(|path| VideoFile {
-                name: None,
-                path: video::stored_path(self.core.archive_folder(), path),
-                start: video::start_from_name(path, offset),
+            .map(|path| {
+                let stored = video::stored_path(archive, path);
+                // the ones there already skipped, the archive's not copied
+                let copy = self.copy_added
+                    && !video::in_archive(archive, &stored)
+                    && !there.iter().any(|f| f.path == stored);
+                let file = VideoFile {
+                    // a copy may be saved under another name
+                    name: path
+                        .file_name()
+                        .filter(|_| copy)
+                        .map(|n| n.to_string_lossy().into_owned()),
+                    path: stored,
+                    start: video::start_from_name(path, offset),
+                };
+                (file, copy)
             })
             .collect();
+        let wanted: Vec<copy::Wanted> = new
+            .iter()
+            .filter(|(_, copy)| *copy)
+            .map(|(file, _)| self.wanted(file))
+            .collect();
+        match wanted.is_empty() {
+            true => self.add(new.into_iter().map(|(file, _)| file).collect(), vec![]),
+            false => self.start_copy(wanted, Then::Add(new)),
+        }
+    }
+
+    fn wanted(&self, file: &VideoFile) -> copy::Wanted {
+        copy::Wanted {
+            source: video::resolved_path(self.core.archive_folder(), &file.path),
+            name: files::name(file),
+        }
+    }
+
+    /// The files of the match to copy: outside the archive, and there.
+    fn outside_archive(&self) -> Vec<VideoFile> {
+        let archive = self.core.archive_folder();
+        self.files()
+            .into_iter()
+            .filter(|f| {
+                !video::in_archive(archive, &f.path)
+                    && video::resolved_path(archive, &f.path).is_file()
+            })
+            .collect()
+    }
+
+    fn copy_files(&mut self) {
+        let outside = self.outside_archive();
+        let wanted: Vec<copy::Wanted> = outside.iter().map(|f| self.wanted(f)).collect();
+        if !wanted.is_empty() {
+            self.start_copy(wanted, Then::Replace(outside));
+        }
+    }
+
+    /// The copies started, unless the disk hasn't room for all of them.
+    fn start_copy(&mut self, wanted: Vec<copy::Wanted>, then: Then) {
+        let needed = copy::needed(&self.core, &wanted);
+        match crate::live::space::free(self.core.archive_folder()) {
+            Some(free) if needed > free => self.told = vec![Told::NoSpace { needed, free }],
+            _ => {
+                self.copying = Some(Copying {
+                    count: wanted.len(),
+                    job: copy::Job::start(self.core.clone(), wanted),
+                    then,
+                });
+            }
+        }
+    }
+
+    /// Once the copies are over (or cancelled), the files pointing to the
+    /// ones made.
+    fn copied(&mut self) {
+        let Some(done) = self.copying.as_ref().and_then(|c| c.job.done()) else {
+            return;
+        };
+        let Some(copying) = self.copying.take() else {
+            return;
+        };
+        let mut done = done.into_iter();
+        let mut not_copied = vec![];
+        match copying.then {
+            Then::Add(new) => {
+                let mut originals = vec![];
+                let mut added: Vec<VideoFile> = vec![];
+                for (file, copy) in new {
+                    let file = match copy {
+                        false => Some(file),
+                        true => match done.next() {
+                            Some(Ok(path)) => {
+                                originals.push(file.path.clone());
+                                Some(VideoFile { path, ..file })
+                            }
+                            Some(Err(e)) => {
+                                not_copied.push((files::name(&file), e));
+                                None
+                            }
+                            // cancelled before it
+                            None => None,
+                        },
+                    };
+                    // two of the same content: one copy, added once
+                    added.extend(file.filter(|f| !added.iter().any(|a| a.path == f.path)));
+                }
+                self.add(added, originals);
+                self.told.extend(not_said(true, not_copied));
+            }
+            Then::Replace(replaced) => {
+                let mut copies = vec![];
+                for file in replaced {
+                    match done.next() {
+                        Some(Ok(path)) => copies.push((file, path)),
+                        Some(Err(e)) => not_copied.push((files::name(&file), e)),
+                        None => {}
+                    }
+                }
+                self.replace(&copies);
+                self.told.extend(not_said(false, not_copied));
+            }
+        }
+    }
+
+    /// The files added, and said which are used by other matches too:
+    /// under the path saved or, copied, the one of their `originals`.
+    fn add(&mut self, new: Vec<VideoFile>, originals: Vec<String>) {
+        self.told.clear();
+        if new.is_empty() {
+            return;
+        }
+        let names: Vec<(String, String)> = new
+            .iter()
+            .map(|f| (f.path.clone(), files::name(f)))
+            .collect();
+        let paths = names.iter().map(|(p, _)| p.clone()).chain(originals);
+        let shared = self
+            .core
+            .shared_videos(self.the_match.id.clone(), paths.collect());
         let files = files::added(&self.files(), new);
         self.save_files(files);
+        match shared {
+            Ok(shared) if !shared.is_empty() => {
+                let used = shared.into_iter().map(|v| {
+                    let name = names
+                        .iter()
+                        .find(|(path, _)| *path == v.path)
+                        .map_or_else(|| files::name(&at(&v.path)), |(_, name)| name.clone());
+                    (name, v.users)
+                });
+                self.told.push(Told::UsedBy(used.collect()));
+            }
+            Ok(_) => {}
+            Err(e) => self.failed = Some(e.to_string()),
+        }
+    }
+
+    /// The files of the match pointing to their copies from now on: the
+    /// same videos, so the player goes on where it is.
+    fn replace(&mut self, copies: &[(VideoFile, String)]) {
+        self.told.clear();
+        let Some(profile) = &self.profile else {
+            return;
+        };
+        if copies.is_empty() {
+            return;
+        }
+        let files = profile
+            .files
+            .iter()
+            .map(
+                |f| match copies.iter().find(|(old, _)| old.path == f.path) {
+                    Some((_, copy)) => VideoFile {
+                        name: Some(files::name(f)),
+                        path: copy.clone(),
+                        ..f.clone()
+                    },
+                    None => f.clone(),
+                },
+            )
+            .collect();
+        let profile = VideoProfile {
+            files,
+            ..profile.clone()
+        };
+        match self
+            .core
+            .save_video_of(&self.team_id, &self.the_match, &profile)
+        {
+            Ok(()) => {
+                self.profile = Some(profile);
+                let archive = self.core.archive_folder();
+                let originals = copies.iter().map(|(old, _)| {
+                    video::resolved_path(archive, &old.path)
+                        .display()
+                        .to_string()
+                });
+                self.told.push(Told::Originals(originals.collect()));
+            }
+            Err(e) => self.failed = Some(e.to_string()),
+        }
+    }
+
+    fn toggle_copy_added(&mut self) {
+        self.copy_added = !self.copy_added;
+        if let Err(e) = copy::choose(&self.dir, self.copy_added) {
+            self.failed = Some(e);
+        }
     }
 
     pub fn update(&mut self, message: Message) -> Outcome {
@@ -1461,17 +1787,30 @@ impl VideoScreen {
             Message::Overlay => self.toggle_overlay(),
             Message::Detach => self.detached = !self.detached,
             Message::Choose => return self.choose(),
+            // the files being copied left as they are meanwhile
+            Message::Chosen(_) | Message::MoveFile(..) | Message::RemoveFile(_)
+                if self.copying() => {}
             Message::Chosen(paths) if paths.is_empty() => {}
             Message::Chosen(paths) => self.chosen(&paths),
             Message::MoveFile(i, earlier) => {
+                self.told.clear();
                 let files = files::moved(&self.files(), i, earlier);
                 self.save_files(files);
             }
             Message::RemoveFile(i) => {
+                self.told.clear();
                 let mut files = self.files();
                 if i < files.len() {
                     files.remove(i);
                     self.save_files(files);
+                }
+            }
+            Message::CopyAdded => self.toggle_copy_added(),
+            Message::CopyFiles if !self.copying() => self.copy_files(),
+            Message::CopyFiles => {}
+            Message::StopCopy => {
+                if let Some(copying) = &self.copying {
+                    copying.job.cancel();
                 }
             }
             Message::ShowFile(i) => self.show_file(i),
@@ -1513,9 +1852,9 @@ impl VideoScreen {
     }
 
     fn choose(&self) -> Outcome {
-        match self.profile {
-            Some(_) => Outcome::Choose,
-            None => Outcome::Stay,
+        match (&self.profile, self.copying()) {
+            (Some(_), false) => Outcome::Choose,
+            _ => Outcome::Stay,
         }
     }
 
@@ -1709,34 +2048,7 @@ impl VideoScreen {
             None => black(screen).into(),
         };
         let files = self.files();
-        let add = ui::pill(
-            match files.is_empty() {
-                true => s.choose_video,
-                false => s.add_videos,
-            },
-            self.player.is_none(),
-            Some(Message::Choose),
-            c,
-        );
-        let file_line: Element<'a, Message> = match files.is_empty() {
-            true => container(add)
-                .width(Length::Fill)
-                .align_x(Alignment::End)
-                .into(),
-            false => column![
-                row![
-                    text(s.video_files_title)
-                        .size(SIZE_SMALL)
-                        .color(c.muted)
-                        .width(Length::Fill),
-                    add,
-                ]
-                .align_y(Alignment::Center),
-                files::view(&files, &self.durations(), &self.missing, s, c),
-            ]
-            .spacing(6)
-            .into(),
-        };
+        let file_line = self.files_view(&files, s, c);
         let controls: Element<'a, Message> = match &self.status {
             Some(status) => self.controls(status, s, c),
             None => space::vertical().height(0).into(),
@@ -1749,7 +2061,16 @@ impl VideoScreen {
             Some(n) => notice::banner(level, &n, c),
             None => space::vertical().height(0).into(),
         };
-        let video = column![notice, screen, controls, file_line].spacing(10);
+        let told = self.told.iter().map(|told| {
+            let (level, said) = told_said(told, s);
+            notice::banner(level, &said, c)
+        });
+        let video = column![notice]
+            .extend(told)
+            .push(screen)
+            .push(controls)
+            .push(file_line)
+            .spacing(10);
         let beside = Length::Fixed(list::width(!self.photos.is_empty()));
         let events: Element<'a, Message> = match (self.events.is_empty(), &self.clips) {
             (true, None) => space::horizontal().width(0).into(),
@@ -1784,6 +2105,99 @@ impl VideoScreen {
             .into(),
         };
         row![video.width(Length::Fill), events].spacing(14).into()
+    }
+
+    /// The files of the video: added (copied into the archive or not),
+    /// copied there, moved, removed; or how far their copy is.
+    fn files_view<'a>(
+        &'a self,
+        files: &[VideoFile],
+        s: &'static Strings,
+        c: Colors,
+    ) -> Element<'a, Message> {
+        let title = text(match files.is_empty() {
+            true => "",
+            false => s.video_files_title,
+        })
+        .size(SIZE_SMALL)
+        .color(c.muted)
+        .width(Length::Fill);
+        let head: Element<'a, Message> = match &self.copying {
+            Some(copying) => {
+                let (file, percent) = copying.job.progress();
+                row![
+                    title,
+                    text(ui::fill(
+                        s.copying_video,
+                        &[
+                            percent.to_string(),
+                            (file + 1).to_string(),
+                            copying.count.to_string(),
+                        ]
+                    ))
+                    .size(SIZE_SMALL)
+                    .font(theme::fonts().bold)
+                    .color(c.accent),
+                    ui::pill(s.cancel, false, Some(Message::StopCopy), c),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
+            }
+            None => {
+                let choice = ui::tip(
+                    row![
+                        ui::mark_box(self.copy_added, Message::CopyAdded, c),
+                        text(s.copy_into_archive).size(SIZE_SMALL),
+                    ]
+                    .align_y(Alignment::Center),
+                    s.copy_into_archive_explained,
+                    c,
+                );
+                let add = ui::pill(
+                    match files.is_empty() {
+                        true => s.choose_video,
+                        false => s.add_videos,
+                    },
+                    self.player.is_none(),
+                    Some(Message::Choose),
+                    c,
+                );
+                match self.profile {
+                    Some(_) => row![title, choice, add],
+                    // newer than this app: nothing to add
+                    None => row![title],
+                }
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into()
+            }
+        };
+        // under the files it copies
+        let copy_there: Option<Element<'a, Message>> =
+            (self.copying.is_none() && !self.outside_archive().is_empty()).then(|| {
+                container(ui::pill(s.copy_files, false, Some(Message::CopyFiles), c))
+                    .width(Length::Fill)
+                    .align_x(Alignment::End)
+                    .into()
+            });
+        match files.is_empty() {
+            true => head,
+            false => column![
+                head,
+                files::view(
+                    files,
+                    &self.durations(),
+                    &self.missing,
+                    self.copying(),
+                    s,
+                    c
+                ),
+            ]
+            .extend(copy_there)
+            .spacing(6)
+            .into(),
+        }
     }
 
     /// With the actions of a team: which match of how many, against whom
@@ -3072,6 +3486,121 @@ pub(crate) mod screen_tests {
         let back: Vec<Option<i64>> = again.events.iter().map(|e| e.offset_ms).collect();
         assert_eq!(back, automatic);
         assert_eq!(again.anchored(), None);
+    }
+
+    /// The screen ticked until the copies are over.
+    fn copied(screen: &mut VideoScreen) {
+        for _ in 0..1000 {
+            if !screen.copying() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            screen.update(Message::Tick);
+        }
+        panic!("still copying");
+    }
+
+    fn saved(screen: &VideoScreen) -> Vec<String> {
+        screen.files().iter().map(|f| f.path.clone()).collect()
+    }
+
+    /// Off at first; chosen, kept, and the files added are copied before
+    /// the match points to them, the originals left. Meanwhile the files
+    /// aren't touched.
+    #[test]
+    fn the_files_added_copied_into_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let original = outside.path().join("gara.mp4");
+        std::fs::write(&original, b"video").unwrap();
+        let mut screen = with_file(&dir, "there.mp4");
+        assert!(!screen.copy_added);
+        screen.update(Message::CopyAdded);
+        assert!(copy::chosen(dir.path()));
+        screen.update(Message::Chosen(vec![original.clone()]));
+        assert!(screen.copying() && screen.awake());
+        assert_eq!(saved(&screen), ["there.mp4"], "not before the copy");
+        screen.update(Message::RemoveFile(0));
+        assert_eq!(saved(&screen), ["there.mp4"]);
+        assert!(matches!(screen.key(key!(c)), Outcome::Stay));
+        copied(&mut screen);
+        assert!(saved(&screen).contains(&".videos/gara.mp4".to_string()));
+        assert_eq!(
+            std::fs::read(dir.path().join(".videos/gara.mp4")).unwrap(),
+            b"video"
+        );
+        assert!(original.exists());
+        assert!(screen.told.is_empty() && screen.failed.is_none());
+    }
+
+    /// The files already of the match copied when asked: only the ones
+    /// outside the archive and there, under their names, and said where
+    /// the originals are.
+    #[test]
+    fn the_files_of_the_match_copied_into_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let original = outside.path().join("gara.mp4");
+        std::fs::write(&original, b"video").unwrap();
+        let missing = outside.path().join("lost.mp4");
+        let mut screen = with_file(&dir, "there.mp4");
+        screen.update(Message::RemoveFile(0));
+        screen.update(Message::Chosen(vec![original.clone(), missing.clone()]));
+        assert_eq!(screen.outside_archive().len(), 1);
+        screen.update(Message::CopyFiles);
+        copied(&mut screen);
+        let mut now = saved(&screen);
+        now.sort();
+        let mut expected = vec![
+            ".videos/gara.mp4".to_string(),
+            missing.display().to_string(),
+        ];
+        expected.sort();
+        assert_eq!(now, expected);
+        assert!(screen.outside_archive().is_empty());
+        let s = crate::strings::strings(scout4all_core::shapes::enums::LanguageEnum::It);
+        let said: Vec<(Level, String)> = screen.told.iter().map(|t| told_said(t, s)).collect();
+        assert_eq!(
+            said,
+            [(
+                Level::Info,
+                ui::fill(s.copied_originals, &[original.display().to_string()])
+            )]
+        );
+        assert!(original.exists());
+    }
+
+    /// A file used by another match of the archive: added all the same,
+    /// and said which match.
+    #[test]
+    fn the_other_matches_using_a_file_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, team, one) = imported(&dir);
+        let (_, other_team, two) = imported(&dir);
+        let path = dir.path().join("torneo.mp4");
+        let open = |team: &str, m: &str| {
+            VideoScreen::new(
+                core.clone(),
+                dir.path().to_path_buf(),
+                team.to_string(),
+                m.to_string(),
+                MatchSide::A,
+            )
+            .unwrap()
+        };
+        let mut first = open(&team, &one);
+        first.update(Message::Chosen(vec![path.clone()]));
+        assert!(first.told.is_empty());
+        let mut second = open(&other_team, &two);
+        second.update(Message::Chosen(vec![path]));
+        assert_eq!(saved(&second), ["torneo.mp4"]);
+        let s = crate::strings::strings(scout4all_core::shapes::enums::LanguageEnum::It);
+        let (level, said) = told_said(&second.told[0], s);
+        assert_eq!(level, Level::Warning);
+        assert!(
+            said.starts_with("torneo.mp4") && said.contains(&first.the_match.opponent),
+            "{said}"
+        );
     }
 
     /// Files added at once in the order of their starts, then moved and

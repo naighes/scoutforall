@@ -75,7 +75,7 @@ fn deletable(archive: &LocalArchiveEntry) -> Option<&String> {
 }
 
 /// The size of the videos: MB under a GB, which would read as 0.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         0..1_000_000_000 => format!("{} MB", bytes.div_ceil(1_000_000)),
         _ => format!("{} GB", space::gb(bytes)),
