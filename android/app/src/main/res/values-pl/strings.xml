@@ -465,6 +465,16 @@
     <string name="video_point_lost">punkt stracony</string>
     <string name="video_direct_error">błąd bezpośredni</string>
     <string name="video_add_files">Dodaj pliki</string>
+    <string name="video_copy_into_archive">Kopiuj do archiwum</string>
+    <string name="video_copy_explained">Pliki są kopiowane do archiwum, które aplikacja przechowuje dla siebie: zajmują dwa razy więcej miejsca, a kopie przepadają po odinstalowaniu aplikacji lub usunięciu jej danych. Oryginały pozostają bez zmian.</string>
+    <string name="video_copy_files">Skopiuj te pliki do archiwum</string>
+    <string name="video_copying">Kopiowanie do archiwum: %1$d%% (plik %2$d z %3$d)</string>
+    <string name="video_copy_no_space">Za mało miejsca na kopię: potrzeba %1$s, wolne %2$s.</string>
+    <string name="video_copy_mismatch">kopia różni się od oryginału</string>
+    <string name="video_not_copied">Nie skopiowano: %1$s</string>
+    <string name="video_not_copied_not_added">Nie skopiowano, więc nie dodano: %1$s</string>
+    <string name="video_copied_originals">Skopiowano do archiwum. Oryginały pozostały bez zmian: %1$s</string>
+    <string name="video_used_by">%1$s jest też używany przez: %2$s</string>
     <string name="video_move_earlier">Wcześniej</string>
     <string name="video_move_later">Później</string>
     <string name="video_remove_file">Usuń z wideo</string>

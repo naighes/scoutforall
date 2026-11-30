@@ -58,6 +58,9 @@ open class Scout4AllApplication : Application() {
         mutableStartupNotice.value = null
     }
 
+    /** The bytes left where the archives are. */
+    open fun freeSpace(): Long = filesDir.usableSpace
+
     /** The core on the data of `dataDir`, with the server the app was built
      * with. */
     protected open fun openCore(dataDir: String, language: String, clock: Clock): Scout4All =

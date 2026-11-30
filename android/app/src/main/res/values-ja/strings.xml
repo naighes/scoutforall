@@ -462,6 +462,16 @@
     <string name="video_point_lost">失点</string>
     <string name="video_direct_error">直接ミス</string>
     <string name="video_add_files">ファイルを追加</string>
+    <string name="video_copy_into_archive">アーカイブにコピー</string>
+    <string name="video_copy_explained">ファイルはアプリが管理するアーカイブにコピーされます。容量は2倍必要で、アプリをアンインストールするかデータを削除するとコピーは失われます。元のファイルは変更されません。</string>
+    <string name="video_copy_files">これらのファイルをアーカイブにコピー</string>
+    <string name="video_copying">アーカイブにコピー中: %1$d%%（%3$d件中%2$d件目）</string>
+    <string name="video_copy_no_space">コピーする空き容量が足りません: 必要 %1$s、空き %2$s。</string>
+    <string name="video_copy_mismatch">コピーが元のファイルと異なります</string>
+    <string name="video_not_copied">コピーできませんでした: %1$s</string>
+    <string name="video_not_copied_not_added">コピーできなかったため追加していません: %1$s</string>
+    <string name="video_copied_originals">アーカイブにコピーしました。元のファイルは変更していません: %1$s</string>
+    <string name="video_used_by">%1$sは次でも使われています: %2$s</string>
     <string name="video_move_earlier">前へ</string>
     <string name="video_move_later">後へ</string>
     <string name="video_remove_file">ビデオから外す</string>

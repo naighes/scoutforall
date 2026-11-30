@@ -1,5 +1,7 @@
 package io.github.naighes.scout4all
 
+import android.text.format.Formatter
+import androidx.compose.ui.platform.LocalView
 import io.github.naighes.scout4all.core.EventTypeEnum
 
 import android.app.Activity
@@ -165,6 +167,8 @@ fun VideoScreen(request: VideoRequest, onBack: () -> Unit) {
     var montage by remember { mutableStateOf(false) }
     if (montage) MontageDialog(model) { montage = false }
     model.error?.let { NoticeDialog(Notice.error(it), model::dismissError) }
+    model.copying?.let { CopyDialog(it, model::cancelCopy) }
+    if (model.copying == null && model.told.isNotEmpty()) NoticeDialog(toldNotice(model.told), model::dismissTold)
     Turning()
     Immersive(landscape)
     when {
@@ -242,7 +246,7 @@ private fun ColumnScope.UprightVideo(model: VideoModel, chooseFiles: () -> Unit)
     when {
         model.loading -> Centered(Modifier.fillMaxSize()) { CircularProgressIndicator() }
         model.review?.newer() == true -> Message(stringResource(R.string.video_newer))
-        model.files.isEmpty() && model.clips == null -> NoVideo(chooseFiles)
+        model.files.isEmpty() && model.clips == null -> NoVideo(model, chooseFiles)
         else -> {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 VideoSurface(model)
@@ -378,13 +382,74 @@ private fun Message(text: String) = Centered(Modifier.fillMaxSize().padding(24.d
     Text(text, style = MaterialTheme.typography.bodyLarge)
 }
 
+/** The copies being made: nothing else is done meanwhile, the screen isn't
+ * left and stays on. */
+@Composable
+private fun CopyDialog(progress: CopyProgress, onCancel: () -> Unit) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.video_copy_into_archive)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.video_copying, progress.percent, progress.file + 1, progress.count))
+                LinearProgressIndicator(progress = { progress.percent / 100f }, Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** What the copies and the files chosen have to say, as one notice, the
+ * worst level of them. */
+@Composable
+private fun toldNotice(told: List<Told>): Notice {
+    val context = LocalContext.current
+    val size = { bytes: Long -> Formatter.formatShortFileSize(context, bytes) }
+    val said = told.map { t ->
+        when (t) {
+            is Told.NoSpace -> Notice.error(stringResource(R.string.video_copy_no_space, size(t.needed), size(t.free)))
+            is Told.NotCopied -> {
+                val mismatch = stringResource(R.string.video_copy_mismatch)
+                val files = t.files.joinToString { (name, why) -> "$name (${why ?: mismatch})" }
+                val what = if (t.added) R.string.video_not_copied_not_added else R.string.video_not_copied
+                Notice.error(stringResource(what, files))
+            }
+            is Told.Originals -> Notice.info(stringResource(R.string.video_copied_originals, t.names.joinToString()))
+            is Told.UsedBy -> Notice.warning(
+                t.files.map { (name, users) ->
+                    val matches = users.joinToString { "${it.team} – ${it.opponent} (${usedDay(it.day)})" }
+                    stringResource(R.string.video_used_by, name, matches)
+                }.joinToString("\n"),
+            )
+        }
+    }
+    val level = listOf(Level.ERROR, Level.WARNING).firstOrNull { l -> said.any { it.level == l } } ?: Level.INFO
+    return Notice(level, said.joinToString("\n\n") { it.text })
+}
+
+private fun usedDay(day: String): String =
+    runCatching { dayText(java.time.LocalDate.parse(day)) }.getOrDefault(day)
+
+/** Whether the files added are copied into the archive, and what it means. */
+@Composable
+private fun CopyChoiceRow(model: VideoModel) = Column(Modifier.fillMaxWidth()) {
+    CheckRow(stringResource(R.string.video_copy_into_archive), model.copyAdded, model::chooseCopyAdded)
+    Explained(R.string.video_copy_explained)
+}
+
 /** No file yet: what to do. */
 @Composable
-private fun NoVideo(chooseFiles: () -> Unit) = Centered(Modifier.fillMaxSize().padding(24.dp)) {
+private fun NoVideo(model: VideoModel, chooseFiles: () -> Unit) = Centered(Modifier.fillMaxSize().padding(24.dp)) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(painterResource(R.drawable.ic_video), contentDescription = null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(R.string.video_none), style = MaterialTheme.typography.bodyLarge)
         Button(onClick = chooseFiles, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.video_choose)) }
+        CopyChoiceRow(model)
     }
 }
 
@@ -938,6 +1003,14 @@ private fun FilesPanel(model: VideoModel, chooseFiles: () -> Unit, modifier: Mod
         Icon(Icons.Filled.Add, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.video_add_files))
+    }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (model.copyable.isNotEmpty()) {
+            OutlinedButton(onClick = model::copyFiles, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.video_copy_files))
+            }
+        }
+        CopyChoiceRow(model)
     }
 }
 

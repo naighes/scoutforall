@@ -96,6 +96,20 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         private set
     var files by mutableStateOf<List<VideoFileRow>>(emptyList())
         private set
+    /** the files added are copied into the archive, as last chosen */
+    var copyAdded by mutableStateOf(CopyChoice.chosen(app))
+        private set
+    /** the files (as saved) outside the archive that can be read */
+    var copyable by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** the copies being made, if any: meanwhile nothing else is done */
+    var copying by mutableStateOf<CopyProgress?>(null)
+        private set
+    /** what the copies and the files chosen have to say */
+    var told by mutableStateOf<List<Told>>(emptyList())
+        private set
+    @Volatile
+    private var stopCopy = false
     var alignment by mutableStateOf<VideoAlignment>(VideoAlignment.Missing)
         private set
     var selected by mutableIntStateOf(0)
@@ -214,6 +228,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         player.stop()
         player.clearMediaItems()
         missing = null
+        copyable = emptySet()
         durations = emptyList()
         val rows = r.files()
         if (rows.isNotEmpty() && !r.newer()) {
@@ -225,6 +240,8 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                     .mapNotNull { row -> documentName(app, Uri.parse(row.source))?.let { NewVideoFile(row.path, it) } }
             }
             if (names.isNotEmpty()) app.onCore { r.nameFiles(names) }
+            copyable = rows.zip(read).filter { (row, duration) -> !row.inArchive && duration != null }
+                .map { it.first.path }.toSet()
             when (val lost = rows.zip(read).firstOrNull { it.second == null }) {
                 null -> {
                     durations = read.filterNotNull()
@@ -483,17 +500,138 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
 
     fun automatic() = change { it.automatic() }
 
+    fun chooseCopyAdded(copy: Boolean) {
+        copyAdded = copy
+        CopyChoice.choose(app, copy)
+    }
+
+    /** The files chosen added: at once, or after their copies into the
+     * archive when asked for. */
     fun addFiles(context: Context, uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        val added = uris.map { uri ->
-            // kept readable after the phone restarts
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (uris.isEmpty() || copying != null) return
+        val copy = copyAdded
+        if (!copy) {
+            uris.forEach { uri ->
+                // kept readable after the phone restarts
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
-            NewVideoFile(uri.toString(), displayName(context, uri))
         }
+        val new = uris.map { NewVideoFile(it.toString(), displayName(context, it)) }
+        viewModelScope.launch {
+            told = emptyList()
+            when (copy) {
+                false -> add(new, emptyList())
+                true -> {
+                    val there = files.map { it.path }.toSet()
+                    // the ones there already are skipped, not copied
+                    val wanted = new.filter { it.path !in there }.map { Wanted(it.path, it.name) }
+                    val done = copyAll(wanted) ?: return@launch
+                    val copied = done.mapNotNull { (file, result) ->
+                        (result as? Copied.Done)?.let { file to NewVideoFile(it.path, file.name) }
+                    }
+                    // two of the same content: one copy, added once
+                    add(copied.map { it.second }.distinctBy { it.path }, copied.map { it.first })
+                    val originals = copied.map { it.first.name }
+                    if (originals.isNotEmpty()) told = told + Told.Originals(originals)
+                    notCopied(true, done)
+                }
+            }
+        }
+    }
+
+    /** The files of the match outside the archive copied into it: the match
+     * points to the copies, the video goes on where it was. */
+    fun copyFiles() {
+        val r = review ?: return
+        if (copying != null) return
+        val wanted = files.filter { it.path in copyable }.map { Wanted(it.source, it.name) to it.path }
+        viewModelScope.launch {
+            told = emptyList()
+            val done = copyAll(wanted.map { it.first }) ?: return@launch
+            val copies = done.mapNotNull { (file, result) ->
+                (result as? Copied.Done)?.let { copy ->
+                    Triple(wanted.first { it.first == file }.second, copy.path, file.name)
+                }
+            }
+            if (copies.isNotEmpty()) {
+                try {
+                    app.onCore { copies.forEach { (path, copy, _) -> r.useCopy(path, copy) } }
+                    val at = position
+                    loadFiles()
+                    seek(at)
+                    told = told + Told.Originals(copies.map { it.third })
+                } catch (e: MobileException) {
+                    error = e.reason
+                }
+            }
+            notCopied(false, done)
+        }
+    }
+
+    /** The files copied one after the other, up to a cancel; none when
+     * there isn't room for all of them, and then nothing starts. */
+    private suspend fun copyAll(wanted: List<Wanted>): List<Pair<Wanted, Copied>>? {
+        if (wanted.isEmpty()) return emptyList()
+        stopCopy = false
+        copying = CopyProgress(0, wanted.size, 0)
+        try {
+            val sizes = withContext(Dispatchers.IO) { wanted.map { it to sizeOf(app, it.source) } }
+            // the ones that may be in the archive already left out
+            val needed = sizes.sumOf { (file, size) ->
+                size?.takeUnless { app.core { c -> c.videoMayReuse(file.name, it.toULong()) } } ?: 0L
+            }
+            val free = app.freeSpace()
+            if (needed > free) {
+                told = listOf(Told.NoSpace(needed, free))
+                return null
+            }
+            val done = mutableListOf<Pair<Wanted, Copied>>()
+            for ((i, file) in wanted.withIndex()) {
+                copying = CopyProgress(i, wanted.size, 0)
+                val result = copyIntoArchive(app, file, { stopCopy }) { copying = CopyProgress(i, wanted.size, it) }
+                if (result == Copied.Cancelled) break
+                done += file to result
+            }
+            return done
+        } finally {
+            copying = null
+        }
+    }
+
+    /** Stopped after what's copied: the one being copied left out. */
+    fun cancelCopy() {
+        stopCopy = true
+    }
+
+    private fun notCopied(added: Boolean, done: List<Pair<Wanted, Copied>>) {
+        val failed = done.mapNotNull { (file, result) -> (result as? Copied.Failed)?.let { file.name to it.why } }
+        if (failed.isNotEmpty()) told = told + Told.NotCopied(added, failed)
+    }
+
+    /** The files added, and said which are used by other matches too: under
+     * the path saved or, copied, the one of their `originals`. */
+    private suspend fun add(new: List<NewVideoFile>, originals: List<Wanted>) {
+        val r = review ?: return
+        if (new.isEmpty()) return
         val offset = app.clock.offset().totalSeconds
-        change(files = true) { it.addFiles(added, offset) }
+        val names = new.associate { it.path to it.name } + originals.associate { it.source to it.name }
+        val match = matchId
+        try {
+            val shared = app.core { it.sharedVideos(match, names.keys.toList()) }
+            app.onCore { r.addFiles(new, offset) }
+            loadFiles()
+            if (shared.isNotEmpty()) {
+                told = told + Told.UsedBy(shared.map { names.getValue(it.path) to it.users })
+            }
+        } catch (e: MobileException) {
+            error = e.reason
+        }
+    }
+
+    fun dismissTold() {
+        told = emptyList()
     }
 
     fun moveFile(index: Int, earlier: Boolean) = change(files = true) { it.moveFile(index.toUInt(), earlier) }

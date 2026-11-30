@@ -464,6 +464,16 @@
     <string name="video_point_lost">point lost</string>
     <string name="video_direct_error">direct error</string>
     <string name="video_add_files">Add files</string>
+    <string name="video_copy_into_archive">Copy into the archive</string>
+    <string name="video_copy_explained">The files are copied into the archive, which the app keeps for itself: they take twice the space, and the copies go away if the app is uninstalled or its data deleted. The originals are not touched.</string>
+    <string name="video_copy_files">Copy these files into the archive</string>
+    <string name="video_copying">Copying into the archive: %1$d%% (file %2$d of %3$d)</string>
+    <string name="video_copy_no_space">Not enough space to copy: %1$s needed, %2$s free.</string>
+    <string name="video_copy_mismatch">the copy differs from the original</string>
+    <string name="video_not_copied">Not copied: %1$s</string>
+    <string name="video_not_copied_not_added">Not copied, so not added: %1$s</string>
+    <string name="video_copied_originals">Copied into the archive. The originals have not been touched: %1$s</string>
+    <string name="video_used_by">%1$s is also used by: %2$s</string>
     <string name="video_move_earlier">Earlier</string>
     <string name="video_move_later">Later</string>
     <string name="video_remove_file">Take out of the video</string>

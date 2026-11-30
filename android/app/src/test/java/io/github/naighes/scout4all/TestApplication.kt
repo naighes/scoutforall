@@ -28,6 +28,11 @@ open class TestApplication : Scout4AllApplication() {
 
     var startedAgain = 0
 
+    /** the bytes a test says are left; those of the disk otherwise */
+    var free: Long? = null
+
+    override fun freeSpace(): Long = free ?: super.freeSpace()
+
     // whatever the core of the tests was built with
     override val links: ProjectLinks
         get() = ProjectLinks("https://example.org/scout", "https://example.org/privacy/", "help@example.org")

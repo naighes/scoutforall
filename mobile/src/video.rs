@@ -414,23 +414,28 @@ impl Scout4All {
 
     /// The copy written to `part`, verified against the size and the
     /// `sha256` of the original and given its name: the path to save, for
-    /// `add_files` or `use_copy`.
+    /// `add_files` or `use_copy`. None when the copy read back differs from
+    /// the original, told by the app in its words.
     pub fn finish_video_copy(
         &self,
         part: String,
         name: String,
         size: u64,
         sha256: String,
-    ) -> Result<String, MobileError> {
+    ) -> Result<Option<String>, MobileError> {
         let content = content(size, &sha256);
-        video_copy::finish(
+        let done = video_copy::finish(
             self.archive_folder(),
             Path::new(&part),
             &name,
             &content,
             &mut |_| true,
-        )
-        .map_err(copy_failed)
+        );
+        match done {
+            Ok(path) => Ok(Some(path)),
+            Err(CopyError::Mismatch) => Ok(None),
+            Err(e) => Err(copy_failed(e)),
+        }
     }
 
     /// Whether the match has files of its video.
@@ -1895,7 +1900,13 @@ pub(crate) mod tests {
         let digest = "A7937B64B8CAA58F03721BB6BACF5C78CB235FEBE0E70B1B84CD99541461A08E";
         let copy = app
             .finish_video_copy(part, name.clone(), 5, digest.to_string())
+            .unwrap()
             .unwrap();
+        // not what was read: told apart from the other failures
+        let part = app.start_video_copy(name.clone(), 5, 5).unwrap();
+        std::fs::write(&part, b"other").unwrap();
+        let differs = app.finish_video_copy(part, name.clone(), 5, digest.to_string());
+        assert_eq!(differs.unwrap(), None);
         assert!(app.video_may_reuse(name.clone(), 5));
         assert_eq!(
             app.reusable_video(name.clone(), 5, digest.to_string())
