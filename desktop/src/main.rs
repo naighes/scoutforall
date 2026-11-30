@@ -49,7 +49,7 @@ mod venue_choice;
 mod venues;
 mod video;
 
-use scout4all_mobile::clock::{ClockExt, SystemClock};
+use scout4all_mobile::clock::{Clock, ClockExt, SystemClock};
 use {
     game::MatchScreen,
     home::HomeScreen,
@@ -325,6 +325,14 @@ enum Message {
     /// the door on the bar: the app closed (all is saved as it's made)
     Quit,
     OpenSettings,
+    /// another archive to work on, none for the default one
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "asked by the selector of the settings, to come")
+    )]
+    ChangeArchive(Option<String>),
+    /// the archive chosen: the app to be read again on it (`Main`)
+    Reopen,
     Home(home::Message),
     Competitions(competitions::Message),
     Venues(venues::Message),
@@ -448,11 +456,9 @@ impl App {
     /// Reads the configuration and the data: on a thread, the splash on
     /// screen meanwhile. `quiet` for the screenshots: nothing sent, no
     /// terms over the screens.
-    fn load(quiet: bool) -> App {
-        let dir = data_dir().unwrap_or_else(|| PathBuf::from(".scout4all"));
+    fn load(dir: PathBuf, clock: Arc<dyn Clock>, quiet: bool) -> App {
         let (language, keys, theme) = config(&dir);
         let strings = strings::strings(language);
-        let clock = Arc::new(SystemClock);
         let core = Scout4All::with_clock(
             dir.to_string_lossy().into_owned(),
             language.to_string(),
@@ -501,6 +507,30 @@ impl App {
         }
         let _ = app.go(Go::Home);
         app
+    }
+
+    /// The archive chosen remembered, then the app to be read again on it,
+    /// from its home. Not while recording (the video would be cut short),
+    /// nor while the app updates itself (it starts again anyway).
+    fn change_archive(&mut self, archive: Option<String>) -> Task<Message> {
+        let open = self.core.open_archive();
+        match (&self.update, &self.recorder) {
+            (Update::Installing(_), _) => Task::none(),
+            (_, Some(_)) => {
+                self.error = Some(self.strings.archive_while_recording.to_string());
+                Task::none()
+            }
+            // chosen also when it's the one open: it may be open in place
+            // of one chosen that couldn't be
+            (_, None) => match self.core.choose_archive(archive.clone()) {
+                Ok(()) if archive == open => Task::none(),
+                Ok(()) => Task::done(Message::Reopen),
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    Task::none()
+                }
+            },
+        }
     }
 
     /// The title of the screen, in the middle of the bar.
@@ -1132,6 +1162,7 @@ impl App {
                 Task::none()
             }
             Message::PreviewTick => self.preview_tick(),
+            Message::ChangeArchive(archive) => self.change_archive(archive),
             Message::PreviewAllocated(frame, handle, allocation) => {
                 self.recording_preview.allocated(frame, handle, allocation);
                 Task::none()
@@ -2192,6 +2223,9 @@ struct Main {
     /// the system's theme is dark, given to the app once it's read
     system_dark: bool,
     first_frame: OnceLock<()>,
+    /// while the app is read again on another archive: the newer release
+    /// the one before was offering, for the one to come
+    reopening: Option<Update>,
     /// the screenshots asked with `--shots`
     shots: Option<shots::Shots>,
 }
@@ -2207,10 +2241,8 @@ impl Main {
             None => None,
         };
         let quiet = shots.is_some();
-        let (tx, rx) = iced::futures::channel::oneshot::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(App::load(quiet));
-        });
+        let dir = data_dir().unwrap_or_else(|| PathBuf::from(".scout4all"));
+        let loaded = Main::read(dir, Arc::new(SystemClock), quiet);
         // the app's window: the others (the video's) open from it; for the
         // screenshots, the size of the plan
         let settings = match &shots {
@@ -2232,11 +2264,9 @@ impl Main {
             app: None,
             system_dark: true,
             first_frame: OnceLock::new(),
+            reopening: None,
             shots,
         };
-        let loaded = Task::perform(async move { rx.await.ok() }, |app| {
-            Message::Loaded(Loaded(Arc::new(Mutex::new(app))))
-        });
         // the system's theme: not for the screenshots, always dark
         let theme = match quiet {
             true => Task::none(),
@@ -2245,8 +2275,38 @@ impl Main {
         (main, Task::batch([opened.discard(), loaded, theme]))
     }
 
+    /// The app read on its thread (`App::load`), then `Loaded`.
+    fn read(dir: PathBuf, clock: Arc<dyn Clock>, quiet: bool) -> Task<Message> {
+        let (tx, rx) = iced::futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(App::load(dir, clock, quiet));
+        });
+        Task::perform(async move { rx.await.ok() }, |app| {
+            Message::Loaded(Loaded(Arc::new(Mutex::new(app))))
+        })
+    }
+
+    /// The splash again while the app is read on the archive chosen: the
+    /// app on the one before gone first, with its other windows.
+    fn reopen(&mut self) -> Task<Message> {
+        let Some(app) = self.app.take() else {
+            return Task::none();
+        };
+        let windows = [app.video_window, app.preview_window]
+            .into_iter()
+            .flatten()
+            .map(window::close);
+        let closed = Task::batch(windows);
+        let (dir, clock) = (app.dir.clone(), app.core.clock());
+        self.reopening = Some(app.update.clone());
+        drop(app);
+        self.splash = Some(splash::Splash::new());
+        Task::batch([closed, Main::read(dir, clock, self.shots.is_some())])
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = match (message, &mut self.splash, &mut self.app) {
+            (Message::Reopen, _, _) => self.reopen(),
             (Message::Frame(now), Some(splash), _) => {
                 splash.tick(now);
                 Task::none()
@@ -2265,10 +2325,14 @@ impl Main {
                     eprintln!("data read after {} ms", started.elapsed().as_millis());
                 }
                 // a newer release, looked for once the app is there (not
-                // for the screenshots)
-                match self.shots {
-                    Some(_) => Task::none(),
-                    None => Task::perform(update::newer(), Message::UpdateFound),
+                // for the screenshots); read again, as it was
+                match (self.reopening.take(), &self.shots, &mut self.app) {
+                    (Some(offered), _, Some(app)) => {
+                        app.update = offered;
+                        Task::none()
+                    }
+                    (None, None, _) => Task::perform(update::newer(), Message::UpdateFound),
+                    _ => Task::none(),
                 }
             }
             (Message::SystemTheme(mode), _, app) => {
@@ -2286,6 +2350,13 @@ impl Main {
             (Message::Shot(message), _, Some(_)) => return self.shot(message),
             // the answer can come while the splash is still on
             (message @ Message::UpdateFound(_), _, Some(app)) => app.update(message),
+            // or while the app is read again on another archive
+            (Message::UpdateFound(found), _, None) => {
+                if let Some(offered) = &mut self.reopening {
+                    *offered = found.map_or(Update::None, Update::Available);
+                }
+                Task::none()
+            }
             (Message::WindowClosed(id), _, _) if id == self.window => iced::exit(),
             (message @ Message::WindowClosed(_), _, Some(app)) => app.update(message),
             (message, None, Some(app)) => app.update(message),
@@ -2463,6 +2534,7 @@ fn save(sharing: transfer::Sharing) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scout4all_mobile::clock::TestClock;
 
     /// The gyms opened from the training of a team go back to it; from
     /// the home, home.
@@ -2534,5 +2606,84 @@ mod tests {
         app.on_terms(&Message::Key(scout4all_keys::key!(enter)));
         assert!(app.terms.is_none());
         assert!(app.core.terms_seen());
+    }
+
+    fn shown(app: App) -> Main {
+        Main {
+            window: window::Id::unique(),
+            splash: None,
+            app: Some(app),
+            system_dark: true,
+            first_frame: OnceLock::new(),
+            reopening: None,
+            shots: None,
+        }
+    }
+
+    fn on_data(dir: &tempfile::TempDir) -> App {
+        let core = Scout4All::for_tests(path(dir), "it".into()).unwrap();
+        App::on(
+            core,
+            dir.path().to_path_buf(),
+            LanguageEnum::It,
+            ScoutingKeys::default().normalized(),
+            None,
+        )
+    }
+
+    #[test]
+    fn another_archive_is_remembered_then_the_app_read_again_with_the_splash() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_data(&dir);
+        let other = app.core.create_local_archive("Beach".into()).unwrap();
+        app.update = Update::Available("9.0.0".into());
+        let mut main = shown(app);
+
+        let _ = main.update(Message::ChangeArchive(Some(other.clone())));
+        let _ = main.update(Message::Reopen);
+
+        assert!(main.app.is_none());
+        assert!(main.splash.is_some());
+        assert_eq!(main.reopening, Some(Update::Available("9.0.0".into())));
+        let read = App::load(dir.path().to_path_buf(), Arc::new(TestClock::new()), true);
+        assert_eq!(read.core.open_archive(), Some(other));
+        assert!(matches!(read.screen, Screen::Home(_)));
+
+        let _ = main.update(Message::Loaded(Loaded(Arc::new(Mutex::new(Some(read))))));
+
+        let app = main.app.as_ref().unwrap();
+        assert_eq!(app.update, Update::Available("9.0.0".into()));
+        assert!(main.reopening.is_none());
+    }
+
+    #[test]
+    fn an_archive_gone_is_told_and_the_app_stays_on_the_open_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_data(&dir);
+
+        let _ = app.update(Message::ChangeArchive(Some(
+            "00000000-0000-0000-0000-000000000000".into(),
+        )));
+
+        assert!(app.error.is_some());
+        assert_eq!(app.core.open_archive(), None);
+    }
+
+    #[test]
+    fn no_other_archive_while_recording() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_data(&dir);
+        let other = app.core.create_local_archive("Beach".into()).unwrap();
+        app.recorder = Some(live::capture::Capture::idle());
+
+        let _ = app.update(Message::ChangeArchive(Some(other)));
+
+        assert_eq!(
+            app.error.as_deref(),
+            Some(app.strings.archive_while_recording)
+        );
+        // nothing remembered: the next start opens the same one
+        let read = App::load(dir.path().to_path_buf(), Arc::new(TestClock::new()), true);
+        assert_eq!(read.core.open_archive(), None);
     }
 }

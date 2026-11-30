@@ -230,6 +230,21 @@ impl Capture {
         }
     }
 
+    /// A source never opened, for the tests of the app.
+    #[cfg(test)]
+    pub fn idle() -> Capture {
+        let (commands, _) = mpsc::channel();
+        Capture {
+            commands,
+            status: Arc::default(),
+            source: Source::Network(super::network::NetworkSource {
+                url: String::new(),
+                username: String::new(),
+                password: String::new(),
+            }),
+        }
+    }
+
     pub fn status(&self) -> Option<Status> {
         self.status.lock().ok().map(|s| s.clone())
     }
