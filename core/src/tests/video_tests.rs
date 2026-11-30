@@ -11,7 +11,7 @@ mod tests {
         video::{
             Anchor, AnchorSource, Correction, EventRef, StoredProfile, TimeEffect,
             VIDEO_PROFILE_VERSION, VideoFile, VideoProfile, anchor, anchor_on, anchor_source,
-            in_order, offset_ms, place, resolved_path, start_from_name, stored_path,
+            in_archive, in_order, offset_ms, place, resolved_path, start_from_name, stored_path,
         },
     };
     use chrono::{DateTime, FixedOffset, TimeDelta, TimeZone, Utc};
@@ -312,6 +312,29 @@ mod tests {
             resolved_path(moved, &stored_path(data, inside)),
             Path::new("/new/place/videos/a.mp4")
         );
+    }
+
+    #[test]
+    fn the_documents_of_android_are_kept_as_they_are() {
+        let data = Path::new("/data/scout4all");
+        let document = "content://media/document/video%3A1";
+        assert_eq!(resolved_path(data, document), Path::new(document));
+        assert!(!in_archive(data, document));
+    }
+
+    #[test]
+    fn the_files_of_an_archive_are_the_ones_under_its_folder() {
+        let data = Path::new("/home/me/.scout4all");
+        assert!(in_archive(data, ".videos/a.mp4"));
+        assert!(in_archive(data, "/home/me/.scout4all/videos/a.mp4"));
+        assert!(!in_archive(data, "/media/videos/b.mp4"));
+        assert!(!in_archive(data, "../b.mp4"));
+        assert!(!in_archive(data, "/home/me/.scout4all/../b.mp4"));
+        // another archive, inside the folder of the default one
+        assert!(!in_archive(data, ".archives/1234/.videos/a.mp4"));
+        let other = data.join(".archives/1234");
+        assert!(in_archive(&other, ".videos/a.mp4"));
+        assert!(!in_archive(&other, "/home/me/.scout4all/.videos/a.mp4"));
     }
 
     const MATCH_ID: &str = "2026-11-01_polisportiva";

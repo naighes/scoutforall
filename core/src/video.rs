@@ -23,12 +23,12 @@
 //! event, a correction (`with_time`): the anchor moves by tying the video to
 //! an event at a moment of it, or by shifting it.
 
-use crate::{domain::Side, errors::AppError, shapes::r#match::MatchEntry};
+use crate::{domain::Side, errors::AppError, shapes::r#match::MatchEntry, storage::layout};
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use uuid::Uuid;
 
 /// The version of the profile this version reads (`video.json` of the
@@ -394,10 +394,30 @@ pub fn stored_path(data_folder: &Path, file: &Path) -> String {
         .into_owned()
 }
 
-/// The file of a saved path: in the folder of the data unless absolute.
+/// The file of a saved path: in the folder of the data unless absolute, or
+/// a document of Android, kept as it is.
 pub fn resolved_path(data_folder: &Path, stored: &str) -> PathBuf {
     match Path::new(stored) {
-        p if p.is_absolute() => p.to_path_buf(),
+        p if p.is_absolute() || is_document(stored) => p.to_path_buf(),
         p => data_folder.join(p),
     }
+}
+
+/// Whether the saved path is a document of Android (`content://`), readable
+/// only through the system.
+pub fn is_document(stored: &str) -> bool {
+    stored.starts_with("content://")
+}
+
+/// Whether the file of the saved path is of the archive of `archive_folder`:
+/// under it, the folders of the other archives left out (the default one is
+/// the folder they are in).
+pub fn in_archive(archive_folder: &Path, stored: &str) -> bool {
+    !is_document(stored)
+        && resolved_path(archive_folder, stored)
+            .strip_prefix(archive_folder)
+            .is_ok_and(|rest| {
+                !rest.starts_with(layout::ARCHIVES)
+                    && rest.components().all(|c| matches!(c, Component::Normal(_)))
+            })
 }

@@ -76,8 +76,13 @@ pub struct NewVideoFile {
 /// A file of the video, in the order played.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct VideoFileRow {
-    /// as saved: what the player opens
+    /// as saved
     pub path: String,
+    /// where it is now, what the player opens: the path in the folder of
+    /// the archive, or the `content://`
+    pub source: String,
+    /// whether the archive holds it, to go with it
+    pub in_archive: bool,
     /// as the user named it, when told; the end of the path otherwise
     pub name: String,
     /// `HH:MM:SS`, when it starts, if known
@@ -376,6 +381,10 @@ impl VideoReview {
             .enumerate()
             .map(|(i, f)| VideoFileRow {
                 path: f.path.clone(),
+                source: video::resolved_path(self.core.archive_folder(), &f.path)
+                    .to_string_lossy()
+                    .into_owned(),
+                in_archive: video::in_archive(self.core.archive_folder(), &f.path),
                 name: st.name_of(&f.path),
                 start: f.start.map(|t| t.format("%H:%M:%S").to_string()),
                 duration_ms: st.durations.get(i).copied(),
@@ -1321,6 +1330,45 @@ mod tests {
         assert_eq!(again.files().len(), 1);
         again.remove_file(5).unwrap();
         assert_eq!(again.files().len(), 1);
+    }
+
+    /// A file of the archive is saved from its folder: played from where
+    /// the folder is, as the documents and the files outside are.
+    #[test]
+    fn where_the_files_of_the_video_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let review = app
+            .clone()
+            .video_review(team, m, MatchSide::A, None)
+            .unwrap();
+        let outside = if cfg!(windows) {
+            r"C:\videos\b.mp4"
+        } else {
+            "/videos/b.mp4"
+        };
+        let new = |path: &str| NewVideoFile {
+            path: path.to_string(),
+            name: file_name(path),
+        };
+        review
+            .add_files(vec![new(".videos/a.mp4"), new(outside), file("c.mp4")], 0)
+            .unwrap();
+        let rows: Vec<(String, String, bool)> = review
+            .files()
+            .into_iter()
+            .map(|f| (f.path, f.source, f.in_archive))
+            .collect();
+        let inside = dir.path().join(".videos/a.mp4").display().to_string();
+        let document = "content://docs/document/c.mp4";
+        assert_eq!(
+            rows,
+            [
+                (".videos/a.mp4".to_string(), inside, true),
+                (outside.to_string(), outside.to_string(), false),
+                (document.to_string(), document.to_string(), false),
+            ]
+        );
     }
 
     /// Tied by hand, the events line up with the video; shifted, back to

@@ -31,6 +31,7 @@ import io.github.naighes.scout4all.core.VideoFileRow
 import io.github.naighes.scout4all.core.VideoLogos
 import io.github.naighes.scout4all.core.VideoReview
 import io.github.naighes.scout4all.core.VideoStanding
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -216,12 +217,12 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         durations = emptyList()
         val rows = r.files()
         if (rows.isNotEmpty() && !r.newer()) {
-            val read = withContext(Dispatchers.IO) { rows.map { durationOf(app, it.path) } }
+            val read = withContext(Dispatchers.IO) { rows.map { durationOf(app, it.source) } }
             when (val lost = rows.zip(read).firstOrNull { it.second == null }) {
                 null -> {
                     durations = read.filterNotNull()
                     app.onCore { r.setDurations(durations.map { it.toULong() }) }
-                    player.setMediaItems(rows.map { MediaItem.fromUri(Uri.parse(it.path)) })
+                    player.setMediaItems(rows.map { MediaItem.fromUri(uriOf(it.source)) })
                     player.prepare()
                 }
                 else -> missing = lost.first.name
@@ -502,11 +503,17 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
     }
 }
 
+/** Where a file of the video is: a `content://`, or a path of the app. */
+internal fun uriOf(source: String): Uri = when {
+    source.startsWith("content://") -> Uri.parse(source)
+    else -> Uri.fromFile(File(source))
+}
+
 /** How long the video is, in milliseconds: none when it can't be read. */
 internal fun durationOf(context: Context, path: String): Long? = try {
     MediaMetadataRetriever().run {
         try {
-            setDataSource(context, Uri.parse(path))
+            setDataSource(context, uriOf(path))
             extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
         } finally {
             release()
