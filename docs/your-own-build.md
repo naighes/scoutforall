@@ -79,8 +79,9 @@ Variables*, add the variables above with the same names.
 repository they run in, so a fork updates itself from its own releases.
 
 In the `naighes/scoutforall` repository the release workflows fail when a
-value or `ANALYTICS_UPLOAD_URL` is missing; in a fork they build with what
-there is.
+value or `ANALYTICS_UPLOAD_URL` is missing, before building
+(`.github/scripts/check-build-values.sh`, which lists them); in a fork they
+build with what there is.
 
 The Android workflows also need the signing key (`UPLOAD_KEYSTORE_BASE64`,
 `UPLOAD_STORE_PASSWORD`, `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD`, as

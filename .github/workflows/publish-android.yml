@@ -63,6 +63,12 @@ jobs:
       # build: Play shows them to the testers
       - name: check the listing and the release notes
         run: python3 -I android/fastlane/check.py --release
+      - name: check the values of the build
+        # ours only: a fork may build without a server
+        if: github.repository == 'naighes/scoutforall'
+        run: bash .github/scripts/check-build-values.sh
+        env:
+          ANALYTICS_UPLOAD_URL: ${{ vars.ANALYTICS_UPLOAD_URL }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
@@ -103,17 +109,11 @@ jobs:
           ANALYTICS_UPLOAD_URL: ${{ vars.ANALYTICS_UPLOAD_URL }}
       - name: check the bundle
         run: |
-          # ours only: a fork sets what it wants
-          for name in ANALYTICS_UPLOAD_URL SCOUT4ALL_PRIVACY_URL SCOUT4ALL_SUPPORT_EMAIL SCOUT4ALL_REPORTS_EMAIL SCOUT4ALL_DATA_CONTROLLER SCOUT4ALL_WEBSITE; do
-            [ -n "${!name}" ] || [ "${GITHUB_REPOSITORY}" != "naighes/scoutforall" ] || { echo "no ${name}: set it in the variables of the repository"; exit 1; }
-          done
           bundle=android/app/build/outputs/bundle/release/app-release.aab
           certs="$(jarsigner -verify -verbose -certs "${bundle}")"
           echo "${certs}" | grep -q "jar verified" || { echo "the bundle is not signed"; exit 1; }
           ! echo "${certs}" | grep -q "CN=Android Debug" || { echo "the bundle is signed with a debug key"; exit 1; }
           rm -f "${RUNNER_TEMP}/upload.jks"
-        env:
-          ANALYTICS_UPLOAD_URL: ${{ vars.ANALYTICS_UPLOAD_URL }}
       - uses: actions/upload-artifact@v4
         with:
           name: scout4all-android-${{ github.ref_name }}
