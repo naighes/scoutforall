@@ -3676,6 +3676,24 @@ impl Scout4All {
         }
     }
 
+    /// Whether the match of team A `team_id` is one of the archive open: a
+    /// recording left over may be of another.
+    pub fn has_match(&self, team_id: &str, match_id: &str) -> Result<bool, MobileError> {
+        let Ok(id) = Uuid::parse_str(team_id) else {
+            return Ok(false);
+        };
+        let of_the_archive = self.runtime.block_on(async {
+            match self.team_reader.exists(&id).await? {
+                false => Ok(false),
+                true => {
+                    let team = self.team_reader.read_single(&id).await?;
+                    self.match_reader.exists(&team, match_id).await
+                }
+            }
+        });
+        of_the_archive.map_err(|e| unreadable(&e, self.language.labels().unreadable_match))
+    }
+
     /// The match and the profile of its video (`video` in the core): only
     /// the desktop app plays it.
     pub fn video(

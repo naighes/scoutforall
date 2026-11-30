@@ -17,6 +17,7 @@ pub mod space;
 use {
     capture::Quality,
     chrono::{DateTime, FixedOffset},
+    scout4all_core::shapes::r#match::MatchEntry,
     scout4all_core::video::{self, StoredProfile, VideoFile},
     scout4all_mobile::Scout4All,
     serde::{Deserialize, Serialize},
@@ -208,6 +209,24 @@ pub fn read_sidecar(base: &Path) -> Option<Sidecar> {
         .and_then(|text| serde_json::from_str(&text).ok())
 }
 
+const UNKNOWN_MATCH: &str = "the match of the recording is not known";
+
+/// The match of the recording and the profile of its video, one a file can
+/// be added to.
+fn profile_of(
+    core: &Scout4All,
+    sidecar: &Sidecar,
+) -> Result<(MatchEntry, video::VideoProfile), String> {
+    let (the_match, stored) = core
+        .video(&sidecar.team_id, &sidecar.match_id)
+        .map_err(|e| e.to_string())?;
+    match stored {
+        StoredProfile::Missing => Ok((the_match, video::VideoProfile::default())),
+        StoredProfile::Profile(p) => Ok((the_match, p)),
+        StoredProfile::Newer(_) => Err("video.json of a newer version".to_string()),
+    }
+}
+
 /// The recording `mp4`, started at `started`, a file of the video of the
 /// match: after the ones there, in the order of their starts. Its sidecar
 /// removed once done.
@@ -218,15 +237,8 @@ pub fn attach(
     mp4: &Path,
     started: DateTime<FixedOffset>,
 ) -> Result<(), String> {
-    let sidecar = read_sidecar(base).ok_or("the match of the recording is not known")?;
-    let (the_match, stored) = core
-        .video(&sidecar.team_id, &sidecar.match_id)
-        .map_err(|e| e.to_string())?;
-    let profile = match stored {
-        StoredProfile::Missing => video::VideoProfile::default(),
-        StoredProfile::Profile(p) => p,
-        StoredProfile::Newer(_) => return Err("video.json of a newer version".to_string()),
-    };
+    let sidecar = read_sidecar(base).ok_or(UNKNOWN_MATCH)?;
+    let (the_match, profile) = profile_of(core, &sidecar)?;
     let file = VideoFile {
         path: video::stored_path(data_dir, mp4),
         start: Some(started.fixed_offset()),
@@ -242,28 +254,44 @@ pub fn attach(
     Ok(())
 }
 
-/// The recordings in `folder` cut short (the app closed while recording):
-/// made MP4s and given to their matches. What happened to each, by name.
+/// The recordings in `folder` cut short (the app closed while recording)
+/// of the matches of the archive open: made MP4s and given to their
+/// matches. What happened to each, by name.
 pub fn recover(core: &Scout4All, data_dir: &Path, folder: &Path) -> Vec<Result<String, String>> {
     raw::left_over(folder)
         .into_iter()
-        .map(|base| {
+        .filter_map(|base| {
             let name = base
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let started = read_sidecar(&base)
-                .map(|s| s.started)
-                .ok_or_else(|| format!("{name}: the match of the recording is not known"))?;
-            let mp4 = base.with_extension("mp4");
-            let made = raw::remux(&base, &mp4).map_err(|e| format!("{name}: {e}"))?;
-            let skipped =
-                chrono::TimeDelta::milliseconds(i64::try_from(made.skipped_ms).unwrap_or(0));
-            attach(core, data_dir, &base, &mp4, started + skipped)
-                .map_err(|e| format!("{name}: {e}"))?;
-            Ok(name)
+            recover_one(core, data_dir, &base)
+                .map(|recovered| recovered.map(|()| name.clone()))
+                .map_err(|e| format!("{name}: {e}"))
+                .transpose()
         })
         .collect()
+}
+
+/// `None` for a recording of a match not in this archive: left raw for
+/// when its own is open. Nothing is made of one that couldn't be given to
+/// its match, as making the MP4 deletes the raw files.
+fn recover_one(core: &Scout4All, data_dir: &Path, base: &Path) -> Result<Option<()>, String> {
+    let sidecar = read_sidecar(base).ok_or(UNKNOWN_MATCH)?;
+    match core
+        .has_match(&sidecar.team_id, &sidecar.match_id)
+        .map_err(|e| e.to_string())?
+    {
+        false => Ok(None),
+        true => {
+            profile_of(core, &sidecar)?;
+            let mp4 = base.with_extension("mp4");
+            let made = raw::remux(base, &mp4)?;
+            let skipped =
+                chrono::TimeDelta::milliseconds(i64::try_from(made.skipped_ms).unwrap_or(0));
+            attach(core, data_dir, base, &mp4, sidecar.started + skipped).map(Some)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -345,6 +373,53 @@ mod tests {
         let recovered = recover(&core, dir.path(), dir.path());
         assert!(matches!(recovered.as_slice(), [Err(_)]));
         assert!(raw::raw_paths(&base).0.is_file());
+    }
+
+    /// A recording of a match of another archive, or no longer there: left
+    /// raw, nothing said, recovered when its archive is open.
+    #[test]
+    fn a_recording_of_another_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, team, m) = crate::video::screen_tests::imported(&dir);
+        let other_dir = tempfile::tempdir().unwrap();
+        let other =
+            Scout4All::for_tests(other_dir.path().to_string_lossy().into_owned(), "it".into())
+                .unwrap();
+        let folder = dir.path().join("rec");
+        fs::create_dir_all(&folder).unwrap();
+        let started = scout4all_mobile::clock::ClockExt::zoned_now(
+            &scout4all_mobile::clock::TestClock::new(),
+        );
+        let base = capture::base_name(&folder, started);
+        left_raw(&base);
+        let sidecar = Sidecar {
+            team_id: team.clone(),
+            match_id: m,
+            started: started.fixed_offset(),
+        };
+        let left = |sidecar: &Sidecar| {
+            assert!(raw::raw_paths(&base).0.is_file());
+            assert!(!base.with_extension("mp4").exists());
+            assert_eq!(read_sidecar(&base).as_ref(), Some(sidecar));
+        };
+        write_sidecar(&base, &sidecar).unwrap();
+        assert!(recover(&other, other_dir.path(), &folder).is_empty());
+        left(&sidecar);
+        // the team here, not the match
+        let gone = Sidecar {
+            match_id: "00000000-0000-0000-0000-000000000000".into(),
+            ..sidecar.clone()
+        };
+        write_sidecar(&base, &gone).unwrap();
+        assert!(recover(&core, dir.path(), &folder).is_empty());
+        left(&gone);
+        // its own archive open
+        write_sidecar(&base, &sidecar).unwrap();
+        assert!(matches!(
+            recover(&core, dir.path(), &folder).as_slice(),
+            [Ok(_)]
+        ));
+        assert!(base.with_extension("mp4").is_file());
     }
 
     #[test]
