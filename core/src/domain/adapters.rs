@@ -798,6 +798,7 @@ impl VideoRows {
                         match_id,
                         position,
                         path: f.path.clone(),
+                        name: f.name.clone(),
                         start: f.start,
                     })
                     .map_err(|_| not_consistent(format!("video file {i} of match {match_id}")))
@@ -843,6 +844,7 @@ impl VideoRows {
                 .into_iter()
                 .map(|f| VideoFile {
                     path: f.path.clone(),
+                    name: f.name.clone(),
                     start: f.start,
                 })
                 .collect(),

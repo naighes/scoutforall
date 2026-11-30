@@ -3622,6 +3622,7 @@ pub(crate) mod tests {
         let (the_match, _) = core.video(&team, &siena).unwrap();
         let profile = scout4all_core::video::VideoProfile {
             files: vec![scout4all_core::video::VideoFile {
+                name: None,
                 path: "match.mp4".into(),
                 start: None,
             }],
@@ -3772,6 +3773,7 @@ pub(crate) mod tests {
         ) - chrono::TimeDelta::seconds(60);
         let profile = scout4all_core::video::VideoProfile {
             files: vec![scout4all_core::video::VideoFile {
+                name: None,
                 path: format!("{m}.mp4"),
                 start: Some(start),
             }],

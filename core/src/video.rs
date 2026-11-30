@@ -176,6 +176,10 @@ pub struct VideoFile {
     /// Relative to the folder of the data when in it (`stored_path`), so
     /// that the folder can be moved; absolute otherwise.
     pub path: String,
+    /// As it was chosen, when the path doesn't tell it (a document of
+    /// Android): what a file moved is found again by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// When it starts: from its name or given by the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<DateTime<FixedOffset>>,

@@ -56,6 +56,7 @@ mod tests {
 
     fn file(path: &str, start: Option<DateTime<FixedOffset>>) -> VideoFile {
         VideoFile {
+            name: None,
             path: path.into(),
             start,
         }

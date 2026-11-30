@@ -254,6 +254,7 @@ mod tests {
     fn video() -> VideoProfile {
         VideoProfile {
             files: vec![VideoFile {
+                name: None,
                 path: "videos/match.mp4".into(),
                 start: None,
             }],

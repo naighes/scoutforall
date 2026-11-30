@@ -385,6 +385,8 @@ pub struct MatchVideoFile {
     pub position: u16,
     /// relative to the data folder when in it, absolute otherwise
     pub path: String,
+    /// as chosen, when the path doesn't tell it
+    pub name: Option<String>,
     pub start: Option<DateTime<FixedOffset>>,
 }
 

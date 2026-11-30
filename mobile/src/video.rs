@@ -85,6 +85,9 @@ pub struct VideoFileRow {
     pub in_archive: bool,
     /// as the user named it, when told; the end of the path otherwise
     pub name: String,
+    /// whether the name was told: the one of a document of Android is
+    /// asked to the system while it can still be read (`name_files`)
+    pub named: bool,
     /// `HH:MM:SS`, when it starts, if known
     pub start: Option<String>,
     /// once read by the player
@@ -213,9 +216,6 @@ struct Review {
     of_b: Option<Origins>,
     /// none: written by a newer version, left as it is
     profile: Option<VideoProfile>,
-    /// the names of the files added here, by their path (a `content://`
-    /// has no name in it)
-    names: Vec<(String, String)>,
     durations: Vec<u64>,
     /// all of them, for how the match stands
     all: Vec<VideoEvent>,
@@ -250,7 +250,6 @@ impl Scout4All {
             team_id,
             of_b,
             profile,
-            names: vec![],
             durations: vec![],
             all: vec![],
             picked,
@@ -385,7 +384,8 @@ impl VideoReview {
                     .to_string_lossy()
                     .into_owned(),
                 in_archive: video::in_archive(self.core.archive_folder(), &f.path),
-                name: st.name_of(&f.path),
+                name: f.name.clone().unwrap_or_else(|| file_name(&f.path)),
+                named: f.name.is_some(),
                 start: f.start.map(|t| t.format("%H:%M:%S").to_string()),
                 duration_ms: st.durations.get(i).copied(),
             })
@@ -448,14 +448,40 @@ impl VideoReview {
             .filter(|f| !profile.files.iter().any(|there| there.path == f.path))
             .map(|f| VideoFile {
                 path: f.path.clone(),
+                name: Some(f.name.clone()),
                 start: video::start_from_name(Path::new(&f.name), offset),
             })
             .collect();
-        st.names.extend(files.into_iter().map(|f| (f.path, f.name)));
         let files = video::in_order([profile.files.clone(), fresh].concat());
         // the durations read again by the player
         st.durations.clear();
         self.save(&mut st, VideoProfile { files, ..profile })
+    }
+
+    /// The names of files that have none, the others left as they are:
+    /// the ones added before the names were kept.
+    pub fn name_files(&self, names: Vec<NewVideoFile>) -> Result<(), MobileError> {
+        let mut st = self.state();
+        let Some(profile) = st.profile.clone() else {
+            return Ok(());
+        };
+        let files: Vec<VideoFile> = profile
+            .files
+            .iter()
+            .map(|f| VideoFile {
+                name: f.name.clone().or_else(|| {
+                    names
+                        .iter()
+                        .find(|n| n.path == f.path)
+                        .map(|n| n.name.clone())
+                }),
+                ..f.clone()
+            })
+            .collect();
+        match files == profile.files {
+            true => Ok(()),
+            false => self.save(&mut st, VideoProfile { files, ..profile }),
+        }
     }
 
     /// The file at `index` one place earlier (`earlier`) or later.
@@ -780,15 +806,6 @@ impl Review {
             anchored: self.anchored() == Some(event_ref(e)),
             corrected_ms: e.corrected_ms,
         }
-    }
-
-    fn name_of(&self, path: &str) -> String {
-        self.names
-            .iter()
-            .rev()
-            .find(|(p, _)| p == path)
-            .map(|(_, n)| n.clone())
-            .unwrap_or_else(|| file_name(path))
     }
 }
 
@@ -1308,7 +1325,7 @@ mod tests {
             .unwrap();
         assert_eq!(review.files().len(), 2);
         assert!(app.has_video(team.clone(), m.clone()).unwrap());
-        // read again: the names from the paths
+        // read again: the names kept
         let again = app
             .clone()
             .video_review(team.clone(), m.clone(), MatchSide::A, None)
@@ -1318,6 +1335,7 @@ mod tests {
             again.files()[1].path,
             "content://docs/document/20150125 185442.mp4"
         );
+        assert!(again.files()[1].named);
         again.move_file(1, true).unwrap();
         assert_eq!(again.files()[0].name, "20150125 185442.mp4");
         again.move_file(0, true).unwrap();
@@ -1330,6 +1348,45 @@ mod tests {
         assert_eq!(again.files().len(), 1);
         again.remove_file(5).unwrap();
         assert_eq!(again.files().len(), 1);
+    }
+
+    /// A file with no name kept takes the one told, once.
+    #[test]
+    fn the_files_without_a_name_take_the_one_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let (the_match, _) = app.video(&team, &m).unwrap();
+        let document = "content://media/document/video%3A1";
+        let unnamed = VideoFile {
+            name: None,
+            path: document.to_string(),
+            start: None,
+        };
+        let profile = VideoProfile {
+            files: vec![unnamed],
+            ..VideoProfile::default()
+        };
+        app.save_video_of(&team, &the_match, &profile).unwrap();
+        let review = || {
+            app.clone()
+                .video_review(team.clone(), m.clone(), MatchSide::A, None)
+                .unwrap()
+        };
+        let told = |name: &str| {
+            vec![NewVideoFile {
+                path: document.to_string(),
+                name: name.to_string(),
+            }]
+        };
+        let named = || {
+            let row = review().files().remove(0);
+            (row.name, row.named)
+        };
+        assert_eq!(named(), ("1".to_string(), false));
+        review().name_files(told("finale.mp4")).unwrap();
+        assert_eq!(named(), ("finale.mp4".to_string(), true));
+        review().name_files(told("altro.mp4")).unwrap();
+        assert_eq!(named(), ("finale.mp4".to_string(), true));
     }
 
     /// A file of the archive is saved from its folder: played from where

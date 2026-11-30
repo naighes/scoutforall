@@ -105,7 +105,7 @@ pub(crate) fn video_rows(tx: &Transaction, match_id: Uuid) -> Result<Option<Vide
     };
     let files = tx
         .prepare(
-            "SELECT position, path, start FROM match_video_files
+            "SELECT position, path, name, start FROM match_video_files
              WHERE match_id = ?1 ORDER BY position",
         )
         .and_then(|mut statement| {
@@ -115,8 +115,9 @@ pub(crate) fn video_rows(tx: &Transaction, match_id: Uuid) -> Result<Option<Vide
                         match_id,
                         position: r.get(0)?,
                         path: r.get(1)?,
+                        name: r.get(2)?,
                         start: r
-                            .get::<_, Option<Sql<DateTime<FixedOffset>>>>(2)?
+                            .get::<_, Option<Sql<DateTime<FixedOffset>>>>(3)?
                             .map(|s| s.0),
                     })
                 })?
@@ -186,9 +187,9 @@ pub(crate) fn write_video(tx: &Transaction, video: &VideoRows) -> Result<(), App
     .map_err(sqlite)?;
     video.files.iter().try_for_each(|f| {
         tx.execute(
-            "INSERT INTO match_video_files (match_id, position, path, start)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![id, f.position, f.path, f.start.map(Sql)],
+            "INSERT INTO match_video_files (match_id, position, path, name, start)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, f.position, f.path, f.name, f.start.map(Sql)],
         )
         .map(|_| ())
         .map_err(sqlite)

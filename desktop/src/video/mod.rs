@@ -1417,6 +1417,7 @@ impl VideoScreen {
         let new = paths
             .iter()
             .map(|path| VideoFile {
+                name: None,
                 path: video::stored_path(self.core.archive_folder(), path),
                 start: video::start_from_name(path, offset),
             })
@@ -2647,6 +2648,7 @@ pub(crate) mod screen_tests {
         let path = dir.path().join("a.mp4");
         let profile = VideoProfile {
             files: vec![VideoFile {
+                name: None,
                 path: video::stored_path(dir.path(), &path),
                 start: start_from_name(&path, *the_match.date.offset()),
             }],
@@ -2695,6 +2697,7 @@ pub(crate) mod screen_tests {
         .unwrap();
         let profile = VideoProfile {
             files: vec![VideoFile {
+                name: None,
                 path: video::stored_path(dir.path(), &path),
                 start: None,
             }],
@@ -2845,6 +2848,7 @@ pub(crate) mod screen_tests {
         let path = dir.path().join(name);
         let profile = VideoProfile {
             files: vec![VideoFile {
+                name: None,
                 path: video::stored_path(dir.path(), &path),
                 start: start_from_name(&path, *the_match.date.offset()),
             }],
@@ -3479,6 +3483,7 @@ pub(crate) mod screen_tests {
             .map(|name| {
                 let path = downloads.join(name);
                 VideoFile {
+                    name: None,
                     path: video::stored_path(dir, &path),
                     start: start_from_name(&path, *the_match.date.offset()),
                 }
@@ -3663,6 +3668,7 @@ pub(crate) mod screen_tests {
                 lined_up.then(|| (first - chrono::TimeDelta::milliseconds(500)).fixed_offset());
             let profile = VideoProfile {
                 files: vec![VideoFile {
+                    name: None,
                     path: video::stored_path(dir.path(), &path),
                     start,
                 }],

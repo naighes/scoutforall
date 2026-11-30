@@ -184,10 +184,12 @@ mod tests {
         VideoProfile {
             files: vec![
                 VideoFile {
+                    name: None,
                     path: "videos/20251108 182500.mp4".into(),
                     start: Some(time("2025-11-08T18:25:00.123456789+01:00")),
                 },
                 VideoFile {
+                    name: Some("parte 2 del pomeriggio.mp4".into()),
                     path: "/Volumes/camera/parte 2.mp4".into(),
                     start: None,
                 },

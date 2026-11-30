@@ -34,6 +34,8 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0008_person_details.sql"),
     // v9: TODO/011, the contacts of a person
     include_str!("migrations/0009_person_contacts.sql"),
+    // v10: TODO/000, the names of the files of the videos
+    include_str!("migrations/0010_video_file_name.sql"),
 ];
 
 /// The version of the schema this app writes.

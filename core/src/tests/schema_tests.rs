@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn a_new_database_has_the_tables_of_this_version() {
         let db = db::open_in_memory().unwrap();
-        assert_eq!(db::schema_version(), 9);
+        assert_eq!(db::schema_version(), 10);
         let expected: &[(&str, &[&str])] = &[
             ("assets", &["id", "kind", "mime", "width", "height", "data"]),
             (
@@ -194,7 +194,7 @@ mod tests {
             ),
             (
                 "match_video_files",
-                &["match_id", "position", "path", "start"],
+                &["match_id", "position", "path", "start", "name"],
             ),
             (
                 "match_videos",
@@ -1225,21 +1225,27 @@ mod tests {
         passes(&db, &format!(
             "INSERT INTO match_videos (match_id, anchor_at, anchor_offset_ms, anchor_event)
                  VALUES ('{MATCH}', '2026-11-12T17:01:00Z', 312000, '{EVENT}');
-             INSERT INTO match_video_files VALUES ('{MATCH}', 0, 'videos/a.mp4', '2026-11-12T18:25:00+01:00'),
+             INSERT INTO match_video_files (match_id, position, path, start) VALUES ('{MATCH}', 0, 'videos/a.mp4', '2026-11-12T18:25:00+01:00'),
                  ('{MATCH}', 1, '/Volumes/camera/b.mp4', NULL);
              INSERT INTO match_video_corrections VALUES ('{MATCH}', '{EVENT}', -1500);"
         ));
         fails(
             &db,
-            &format!("INSERT INTO match_video_files VALUES ('{MATCH}', 1, 'c.mp4', NULL)"),
+            &format!(
+                "INSERT INTO match_video_files (match_id, position, path, start) VALUES ('{MATCH}', 1, 'c.mp4', NULL)"
+            ),
         );
         fails(
             &db,
-            &format!("INSERT INTO match_video_files VALUES ('{MATCH}', -1, 'c.mp4', NULL)"),
+            &format!(
+                "INSERT INTO match_video_files (match_id, position, path, start) VALUES ('{MATCH}', -1, 'c.mp4', NULL)"
+            ),
         );
         fails(
             &db,
-            &format!("INSERT INTO match_video_files VALUES ('{TEAM_A}', 2, 'c.mp4', NULL)"),
+            &format!(
+                "INSERT INTO match_video_files (match_id, position, path, start) VALUES ('{TEAM_A}', 2, 'c.mp4', NULL)"
+            ),
         );
         fails(&db, "UPDATE match_video_corrections SET by_ms = 0");
         // the anchor half given

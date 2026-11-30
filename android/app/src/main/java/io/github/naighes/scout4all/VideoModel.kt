@@ -218,6 +218,13 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         val rows = r.files()
         if (rows.isNotEmpty() && !r.newer()) {
             val read = withContext(Dispatchers.IO) { rows.map { durationOf(app, it.source) } }
+            // the names of the documents added before they were kept, asked
+            // while they can still be read
+            val names = withContext(Dispatchers.IO) {
+                rows.filter { !it.named && it.source.startsWith("content://") }
+                    .mapNotNull { row -> documentName(app, Uri.parse(row.source))?.let { NewVideoFile(row.path, it) } }
+            }
+            if (names.isNotEmpty()) app.onCore { r.nameFiles(names) }
             when (val lost = rows.zip(read).firstOrNull { it.second == null }) {
                 null -> {
                     durations = read.filterNotNull()
@@ -525,7 +532,14 @@ internal fun durationOf(context: Context, path: String): Long? = try {
 }
 
 /** The name the user sees of a file chosen: it may tell when it starts. */
-internal fun displayName(context: Context, uri: Uri): String =
+internal fun displayName(context: Context, uri: Uri): String = documentName(context, uri) ?: uri.lastPathSegment.orEmpty()
+
+/** The name the system tells of a document: none when it can't be asked. */
+internal fun documentName(context: Context, uri: Uri): String? = try {
     context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
-    } ?: uri.lastPathSegment.orEmpty()
+    }
+} catch (_: RuntimeException) {
+    // gone, or no longer readable
+    null
+}
