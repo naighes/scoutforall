@@ -12,7 +12,7 @@
 
 use crate::{
     errors::{AppError, IOError},
-    localization::labels,
+    localization::{Labels, labels},
     shapes::enums::LanguageEnum,
     storage::{Store, StoreEntry, layout, write_json},
 };
@@ -40,6 +40,18 @@ pub enum LocalArchiveError {
     Open,
     #[error(transparent)]
     Storage(#[from] AppError),
+}
+
+impl LocalArchiveError {
+    pub fn message(&self, labels: &Labels) -> String {
+        match self {
+            Self::EmptyName => labels.name_cannot_be_empty.to_string(),
+            Self::NameTaken => labels.archive_name_taken.to_string(),
+            Self::NotFound => labels.archive_not_found.to_string(),
+            Self::Open => labels.archive_is_open.to_string(),
+            Self::Storage(e) => e.message(labels),
+        }
+    }
 }
 
 /// `archive.json`: the fields of a newer version are kept as they are.

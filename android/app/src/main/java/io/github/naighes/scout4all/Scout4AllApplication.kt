@@ -169,6 +169,7 @@ class CorePanic(cause: InternalException) : CancellationException(cause.message)
 val MobileException.reason: String
     get() = when (this) {
         is MobileException.Failed -> reason
+        is MobileException.InvalidArchiveName -> reason
         is MobileException.InvalidTeam -> reason
         is MobileException.InvalidPlayer -> reason
         is MobileException.InvalidMatch -> reason

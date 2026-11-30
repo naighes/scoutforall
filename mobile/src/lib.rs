@@ -40,6 +40,7 @@ use scout4all_core::{
         archive::file_team_id,
         migrate::{Backup, migrate},
     },
+    local_archives::{self, LocalArchiveError},
     localization::{Labels, Language},
     logging::logger::{init_logger, log_error, log_info},
     match_form::{CompetitionInput, MatchForm, MatchFormError, RosterNumber},
@@ -493,6 +494,9 @@ pub enum MobileError {
     /// more than one face in the photo chosen for a player
     #[error("{reason}")]
     ManyFaces { count: u32, reason: String },
+    /// the name of an archive, which the app shows next to it
+    #[error("{reason}")]
+    InvalidArchiveName { reason: String },
     /// a field of the team form, which the app shows next to it
     #[error("{reason}")]
     InvalidTeam { field: TeamField, reason: String },
@@ -3984,6 +3988,16 @@ pub struct Scout4All {
 
 type UploadQueueManager = QueueManager<SqliteQueue, SqliteQueue>;
 
+/// An archive of the data, to list and choose.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LocalArchiveEntry {
+    /// none for the default one, which can't be renamed nor deleted
+    pub id: Option<String>,
+    pub name: String,
+    /// whether it's the one the app is working on
+    pub open: bool,
+}
+
 /// An archive beside the default one, open.
 struct OpenArchive {
     id: Uuid,
@@ -4174,6 +4188,57 @@ impl Scout4All {
     /// The id of the archive open, none for the default one.
     pub fn open_archive(&self) -> Option<String> {
         self.archive.as_ref().map(|archive| archive.id.to_string())
+    }
+
+    /// The default archive, then the others by name.
+    pub fn local_archives(&self) -> Result<Vec<LocalArchiveEntry>, MobileError> {
+        let labels = self.language.labels();
+        let open = self.archive.as_ref().map(|archive| archive.id);
+        let default = LocalArchiveEntry {
+            id: None,
+            name: labels.main_archive.to_string(),
+            open: open.is_none(),
+        };
+        let others = self
+            .runtime
+            .block_on(local_archives::list(&*self.store))?
+            .into_iter()
+            .map(|archive| LocalArchiveEntry {
+                id: Some(archive.id.to_string()),
+                name: archive
+                    .name
+                    .unwrap_or_else(|| labels.unnamed_archive.to_string()),
+                open: open == Some(archive.id),
+            });
+        Ok(std::iter::once(default).chain(others).collect())
+    }
+
+    /// A new empty archive, not yet chosen: its id.
+    pub fn create_local_archive(&self, name: String) -> Result<String, MobileError> {
+        self.runtime
+            .block_on(local_archives::create(&*self.store, &name))
+            .map(|archive| archive.id.to_string())
+            .map_err(|e| self.archive_failed(e))
+    }
+
+    pub fn rename_local_archive(
+        &self,
+        archive_id: String,
+        name: String,
+    ) -> Result<(), MobileError> {
+        let id = parse_id(&archive_id)?;
+        self.runtime
+            .block_on(local_archives::rename(&*self.store, id, &name))
+            .map_err(|e| self.archive_failed(e))
+    }
+
+    /// Removes the archive and all it holds, for good: not the open one.
+    pub fn delete_local_archive(&self, archive_id: String) -> Result<(), MobileError> {
+        let id = parse_id(&archive_id)?;
+        let open = self.archive.as_ref().map(|archive| archive.id);
+        self.runtime
+            .block_on(local_archives::delete(&*self.store, id, open))
+            .map_err(|e| self.archive_failed(e))
     }
 
     /// Remembers the archive to open from now on, none for the default
@@ -6376,6 +6441,16 @@ fn failed(e: impl std::fmt::Display) -> MobileError {
 }
 
 impl Scout4All {
+    fn archive_failed(&self, e: LocalArchiveError) -> MobileError {
+        let reason = e.message(self.language.labels());
+        match e {
+            LocalArchiveError::EmptyName | LocalArchiveError::NameTaken => {
+                MobileError::InvalidArchiveName { reason }
+            }
+            _ => MobileError::Failed { reason },
+        }
+    }
+
     /// The archive of `subject`, with the contacts if chosen
     /// (`archive_contacts`).
     fn export_archive(&self, subject: archives::Subject) -> Result<Vec<u8>, MobileError> {
@@ -7004,9 +7079,7 @@ fn count(team: &TeamEntry) -> u32 {
 #[allow(clippy::unwrap_used, clippy::unreachable)]
 pub(crate) mod tests {
     use super::*;
-    use scout4all_core::{
-        local_archives, localization::labels, match_form::MatchInput, settings::TERMS_VERSION,
-    };
+    use scout4all_core::{localization::labels, match_form::MatchInput, settings::TERMS_VERSION};
 
     /// A 1×1 PNG.
     pub(crate) const PNG: &[u8] = &[
@@ -7384,6 +7457,79 @@ pub(crate) mod tests {
 
     fn archive_config(dir: &tempfile::TempDir, id: Uuid) -> PathBuf {
         dir.path().join(layout::archive_folder(&id)).join(CONFIG)
+    }
+
+    fn names(app: &Scout4All) -> Vec<(String, bool)> {
+        app.local_archives()
+            .unwrap()
+            .into_iter()
+            .map(|archive| (archive.name, archive.open))
+            .collect()
+    }
+
+    #[test]
+    fn the_archives_are_listed_created_renamed_and_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let default = app(&dir, "it");
+        assert_eq!(names(&default), [("Archivio principale".to_string(), true)]);
+
+        let id = default.create_local_archive("Under 18".into()).unwrap();
+        default
+            .rename_local_archive(id.clone(), "Under 16".into())
+            .unwrap();
+
+        assert_eq!(
+            names(&default),
+            [
+                ("Archivio principale".to_string(), true),
+                ("Under 16".to_string(), false)
+            ]
+        );
+        default.choose_archive(Some(id.clone())).unwrap();
+        let archive = app(&dir, "it");
+        assert_eq!(
+            names(&archive),
+            [
+                ("Archivio principale".to_string(), false),
+                ("Under 16".to_string(), true)
+            ]
+        );
+        default.delete_local_archive(id).unwrap();
+        assert_eq!(names(&default).len(), 1);
+    }
+
+    #[test]
+    fn what_is_refused_about_the_archives_is_told_in_the_language() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, id) = app_in_archive(&dir);
+        let invalid_name = |result: Result<String, MobileError>| match result {
+            Err(MobileError::InvalidArchiveName { reason }) => reason,
+            other => panic!("{other:?}"),
+        };
+
+        assert_eq!(
+            invalid_name(archive.create_local_archive("  ".into())),
+            "il nome è obbligatorio"
+        );
+        assert_eq!(
+            invalid_name(archive.create_local_archive("under 16".into())),
+            "un altro archivio ha questo nome"
+        );
+        assert_eq!(
+            archive
+                .delete_local_archive(id.to_string())
+                .unwrap_err()
+                .to_string(),
+            "l'archivio aperto non si può eliminare"
+        );
+        archive.set_language("en".into());
+        assert_eq!(
+            archive
+                .rename_local_archive(Uuid::new_v4().to_string(), "Other".into())
+                .unwrap_err()
+                .to_string(),
+            "this archive no longer exists"
+        );
     }
 
     #[test]
