@@ -8,6 +8,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agenda;
+mod archive_list;
 mod calendar;
 mod charts;
 mod compare;
@@ -326,10 +327,6 @@ enum Message {
     Quit,
     OpenSettings,
     /// another archive to work on, none for the default one
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "asked by the selector of the settings, to come")
-    )]
     ChangeArchive(Option<String>),
     /// the archive chosen: the app to be read again on it (`Main`)
     Reopen,
@@ -1598,6 +1595,9 @@ impl App {
                 return Task::none();
             }
             Some(settings::Outcome::Stay) => return self.follow_language(),
+            Some(settings::Outcome::Archive(archive)) => {
+                return Task::done(Message::ChangeArchive(archive));
+            }
             None => {}
         }
         let core = self.core.clone();

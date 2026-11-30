@@ -843,11 +843,16 @@ mod tests {
         assert!(settings.general.reading.is_some());
         settings.update(crate::settings::Message::General(Message::Close), s);
         assert!(settings.general.reading.is_none());
-        // Tab: the keys, and back
+        // Tab: the keys, the archives, and round; ⇧Tab the other way
         settings.key(key!(tab), s);
         assert!(settings.focus_id().is_none());
         settings.key(key!(tab), s);
+        assert!(settings.hints(s).iter().any(|(key, _)| key == "n"));
+        settings.key(key!(tab), s);
         assert!(settings.focus_id().is_some());
+        settings.key(key!(shift - tab), s);
+        assert!(settings.hints(s).iter().any(|(key, _)| key == "n"));
+        settings.key(key!(tab), s);
         assert!(matches!(
             settings.key(scout4all_keys::BACK_KEY, s),
             crate::settings::Outcome::Close
