@@ -295,10 +295,12 @@ impl SettingsScreen {
     pub fn key(&mut self, ck: KeyCombination, s: &Strings) -> Outcome {
         let back = ck == key!(shift - tab) || ck == key!(shift - backtab) || ck == key!(backtab);
         let turn = ck == key!(tab) || back;
-        // the terms read, a country offered to Tab, or a name written
+        // the terms read, a country offered to Tab, a name written or a
+        // deletion to confirm
         let busy = self.general.reading.is_some()
             || self.general.form.offering()
-            || self.archives.editing();
+            || self.archives.editing()
+            || self.archives.confirming();
         match (self.page, turn && !self.waiting && !busy) {
             (_, true) => {
                 self.turn(!back);

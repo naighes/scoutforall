@@ -1,10 +1,11 @@
 //! The page of the settings for the archives: the one the app works on,
-//! chosen among them, new ones and their names. The default one keeps its
-//! own.
+//! chosen among them, new ones, their names and their deletion. The default
+//! one keeps its name and is never deleted, nor is the open one.
 
 use {
     crate::{
         form::{self, Field, Form},
+        live::space,
         strings::Strings,
         theme::{self, Colors, SIZE_BODY, SIZE_SMALL},
         ui,
@@ -14,7 +15,7 @@ use {
         widget::{Column, Id, container, row, scrollable, text},
     },
     scout4all_keys::{BACK_KEY, KeyCombination, key},
-    scout4all_mobile::{LocalArchiveEntry, MobileError, Scout4All},
+    scout4all_mobile::{LocalArchiveEntry, LocalArchiveVideos, MobileError, Scout4All},
     std::sync::Arc,
 };
 
@@ -31,6 +32,10 @@ pub enum Message {
     New,
     Rename(usize),
     Form(form::Message),
+    /// asked first
+    Delete(usize),
+    Confirm,
+    Cancel,
 }
 
 #[derive(Debug, PartialEq)]
@@ -48,11 +53,42 @@ struct Editor {
     form: Form,
 }
 
+/// The archive to delete, once confirmed.
+struct Deletion {
+    id: String,
+    name: String,
+    videos: LocalArchiveVideos,
+}
+
+/// Neither the default one nor the open one.
+fn deletable(archive: &LocalArchiveEntry) -> Option<&String> {
+    archive.id.as_ref().filter(|_| !archive.open)
+}
+
+/// The size of the videos: MB under a GB, which would read as 0.
+fn size(bytes: u64) -> String {
+    match bytes {
+        0..1_000_000_000 => format!("{} MB", bytes.div_ceil(1_000_000)),
+        _ => format!("{} GB", space::gb(bytes)),
+    }
+}
+
+/// What is deleted, in words.
+fn what_goes(s: &Strings, deletion: &Deletion) -> String {
+    let count = usize::try_from(deletion.videos.count).unwrap_or(usize::MAX);
+    let videos = s
+        .count(s.archive_videos_of, count)
+        .replace("{2}", &size(deletion.videos.bytes));
+    let all = ui::fill(s.delete_archive_text, std::slice::from_ref(&deletion.name));
+    format!("{all}\n\n{videos}")
+}
+
 pub struct ArchiveList {
     core: Arc<Scout4All>,
     listed: Vec<LocalArchiveEntry>,
     selected: usize,
     editor: Option<Editor>,
+    deletion: Option<Deletion>,
     pub error: Option<String>,
 }
 
@@ -63,6 +99,7 @@ impl ArchiveList {
             listed: vec![],
             selected: 0,
             editor: None,
+            deletion: None,
             error: None,
         };
         list.reload();
@@ -85,14 +122,20 @@ impl ArchiveList {
         self.editor.is_some()
     }
 
-    /// The name left as it was.
+    /// A deletion asked: it waits for the answer, Tab does nothing.
+    pub fn confirming(&self) -> bool {
+        self.deletion.is_some()
+    }
+
+    /// The name left as it was, nothing deleted.
     pub fn leave(&mut self) {
         self.editor = None;
+        self.deletion = None;
     }
 
     /// The language changed: the names the app gives, in its words.
     pub fn relabel(&mut self) {
-        self.editor = None;
+        self.leave();
         self.reload();
     }
 
@@ -130,6 +173,31 @@ impl ArchiveList {
         if let Some((id, name)) = chosen {
             self.selected = index;
             self.write(s.rename_archive, s, Some(id), name);
+        }
+    }
+
+    fn ask_deletion(&mut self, index: usize) {
+        let chosen = self
+            .listed
+            .get(index)
+            .and_then(|a| deletable(a).map(|id| (id.clone(), a.name.clone())));
+        if let Some((id, name)) = chosen {
+            self.selected = index;
+            match self.core.local_archive_videos(id.clone()) {
+                Ok(videos) => self.deletion = Some(Deletion { id, name, videos }),
+                Err(e) => self.error = Some(e.to_string()),
+            }
+        }
+    }
+
+    fn delete(&mut self) {
+        if let Some(deletion) = self.deletion.take() {
+            self.error = self
+                .core
+                .delete_local_archive(deletion.id)
+                .err()
+                .map(|e| e.to_string());
+            self.reload();
         }
     }
 
@@ -171,6 +239,15 @@ impl ArchiveList {
     }
 
     pub fn update(&mut self, s: &Strings, message: Message) -> Outcome {
+        // a deletion asked takes only its answer
+        if self.deletion.is_some() {
+            match message {
+                Message::Confirm => self.delete(),
+                Message::Cancel => self.deletion = None,
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
         match (message, &mut self.editor) {
             (Message::Form(m), Some(editor)) => {
                 let outcome = editor.form.update(m);
@@ -186,6 +263,10 @@ impl ArchiveList {
                 self.rename(s, i);
                 Outcome::Stay
             }
+            (Message::Delete(i), None) => {
+                self.ask_deletion(i);
+                Outcome::Stay
+            }
             (_, _) => Outcome::Stay,
         }
     }
@@ -194,6 +275,14 @@ impl ArchiveList {
         if let Some(editor) = &mut self.editor {
             let outcome = editor.form.key(ck);
             self.form_outcome(outcome);
+            return Outcome::Stay;
+        }
+        if self.deletion.is_some() {
+            match ck {
+                k if k == key!(enter) => self.delete(),
+                k if k == BACK_KEY => self.deletion = None,
+                _ => {}
+            }
             return Outcome::Stay;
         }
         let count = self.listed.len();
@@ -206,6 +295,7 @@ impl ArchiveList {
             k if k == key!(enter) => return self.choose(self.selected),
             k if k == key!(n) => self.create(s),
             k if k == key!(e) => self.rename(s, self.selected),
+            k if k == key!(backspace) || k == key!(delete) => self.ask_deletion(self.selected),
             _ => {}
         }
         Outcome::Stay
@@ -215,21 +305,27 @@ impl ArchiveList {
         if let Some(editor) = &self.editor {
             return editor.form.on_field(s, Form::hints(s));
         }
-        let created = self
-            .listed
-            .get(self.selected)
-            .is_some_and(|a| a.id.is_some());
+        if self.deletion.is_some() {
+            return [("Enter", s.delete_archive), ("Esc", s.cancel)]
+                .map(|(key, what)| (key.to_string(), what.to_string()))
+                .into();
+        }
+        let selected = self.listed.get(self.selected);
+        let created = selected.is_some_and(|a| a.id.is_some());
+        let removable = selected.and_then(deletable).is_some();
         [
             ("⇧⇥ ⇥", s.page),
             ("↑ ↓", ""),
             ("Enter", s.open),
             ("n", s.new_archive),
             ("e", s.rename_archive),
+            ("⌫", s.delete_archive),
             ("Esc", s.back),
         ]
         .into_iter()
         // the default one keeps its name
         .filter(|(key, _)| *key != "e" || created)
+        .filter(|(key, _)| *key != "⌫" || removable)
         .map(|(key, what)| (key.to_string(), what.to_string()))
         .collect()
     }
@@ -237,6 +333,17 @@ impl ArchiveList {
     pub fn view<'a>(&'a self, s: &'static Strings, c: Colors) -> Element<'a, Message> {
         if let Some(editor) = &self.editor {
             return editor.form.view(s, c, Message::Form, None);
+        }
+        if let Some(deletion) = &self.deletion {
+            return ui::confirm_deletion_with(
+                s,
+                &what_goes(s, deletion),
+                vec![],
+                s.delete_archive,
+                Message::Confirm,
+                Message::Cancel,
+                c,
+            );
         }
         let rows = self.listed.iter().enumerate().map(|(i, archive)| {
             let in_use = archive
@@ -252,6 +359,19 @@ impl ArchiveList {
                         c,
                     ),
                     s.rename_archive,
+                    c,
+                )
+            });
+            let delete = deletable(archive).map(|_| {
+                ui::tip(
+                    ui::icon_button(
+                        theme::icons::DELETE,
+                        s.delete_archive,
+                        Message::Delete(i),
+                        false,
+                        c,
+                    ),
+                    s.delete_archive,
                     c,
                 )
             });
@@ -279,6 +399,7 @@ impl ArchiveList {
                 c,
             ),]
             .push(rename)
+            .push(delete)
             .spacing(4)
             .align_y(Alignment::Center)
             .into()
@@ -381,6 +502,68 @@ mod tests {
         assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
         assert!(!list.editing());
         assert_eq!(list.key(s, BACK_KEY), Outcome::Close);
+    }
+
+    #[test]
+    fn an_archive_deleted_once_confirmed() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = list(&dir);
+        list.key(s, key!(n));
+        write(&mut list, "Beach");
+        list.key(s, key!(enter));
+        let id = list.listed[1].id.clone().unwrap();
+        let folder = dir.path().join(".archives").join(&id);
+        std::fs::create_dir_all(folder.join(".videos")).unwrap();
+        std::fs::write(folder.join(".videos/a.mp4"), b"mp4").unwrap();
+
+        // Esc leaves it there
+        list.key(s, key!(backspace));
+        assert!(list.confirming());
+        let told = list.deletion.as_ref().map(|d| what_goes(s, d)).unwrap();
+        assert!(told.contains("Beach"), "{told}");
+        assert!(told.contains("1 video nella sua cartella (1 MB)"), "{told}");
+        assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
+        assert!(!list.confirming());
+        assert!(folder.exists());
+
+        list.update(s, Message::Delete(1));
+        // nothing else while it's asked
+        assert_eq!(list.update(s, Message::Choose(0)), Outcome::Stay);
+        list.key(s, key!(enter));
+        assert!(!list.confirming());
+        assert_eq!(list.error, None);
+        assert_eq!(list.listed.len(), 1);
+        assert_eq!(list.selected, 0);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn neither_the_default_one_nor_the_open_one_deleted() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = list(&dir);
+
+        list.key(s, key!(backspace));
+        list.update(s, Message::Delete(0));
+        assert!(!list.confirming());
+        assert!(list.hints(s).iter().all(|(key, _)| key != "⌫"));
+
+        // an open one, as listed
+        list.key(s, key!(n));
+        write(&mut list, "Beach");
+        list.key(s, key!(enter));
+        list.listed[1].open = true;
+        list.key(s, key!(delete));
+        assert!(!list.confirming());
+        assert!(list.hints(s).iter().all(|(key, _)| key != "⌫"));
+    }
+
+    #[test]
+    fn the_size_of_the_videos() {
+        assert_eq!(size(0), "0 MB");
+        assert_eq!(size(999_999_999), "1000 MB");
+        assert_eq!(size(2_340_000_000), "2.3 GB");
     }
 
     #[test]

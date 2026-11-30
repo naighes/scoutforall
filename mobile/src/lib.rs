@@ -3991,9 +3991,11 @@ pub struct Scout4All {
     training: SqliteTraining,
     set_writer: Arc<dyn SetWriter + Send + Sync>,
     videos: SqliteVideoProfiles,
-    /// the data folder, for the `config.json` of the user
     /// the folder of the archive open: the data folder for the default one
     folder: PathBuf,
+    /// the data folder, where all the archives are
+    data_dir: PathBuf,
+    /// of the data folder, for the `config.json` of the user
     store: Arc<dyn Store>,
     /// the archive open, none for the default one
     archive: Option<OpenArchive>,
@@ -4022,6 +4024,48 @@ pub struct LocalArchiveEntry {
     pub name: String,
     /// whether it's the one the app is working on
     pub open: bool,
+}
+
+/// The videos in the folder of an archive, gone with it: those kept in
+/// other folders stay.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct LocalArchiveVideos {
+    pub count: u32,
+    pub bytes: u64,
+}
+
+/// The extensions of a video, the raw one of a recording cut short too.
+const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "m4v", "mov", "mkv", "avi", "webm", "ts", "h264"];
+
+fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| VIDEO_EXTENSIONS.iter().any(|v| v.eq_ignore_ascii_case(e)))
+}
+
+/// The videos under `folder`, links not followed; none without it. What
+/// can't be read isn't counted.
+fn videos_under(folder: &Path) -> LocalArchiveVideos {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| match (entry.file_type(), entry.metadata()) {
+            (Ok(kind), _) if kind.is_dir() => videos_under(&entry.path()),
+            (Ok(kind), Ok(file)) if kind.is_file() && is_video(&entry.path()) => {
+                LocalArchiveVideos {
+                    count: 1,
+                    bytes: file.len(),
+                }
+            }
+            (_, _) => LocalArchiveVideos::default(),
+        })
+        .fold(LocalArchiveVideos::default(), |all, one| {
+            LocalArchiveVideos {
+                count: all.count.saturating_add(one.count),
+                bytes: all.bytes.saturating_add(one.bytes),
+            }
+        })
 }
 
 /// An archive beside the default one, open.
@@ -4132,6 +4176,7 @@ impl Scout4All {
                 || data_dir.clone(),
                 |archive| data_dir.join(layout::archive_folder(&archive.id)),
             ),
+            data_dir,
             store,
             archive,
             notice: Mutex::new(notice),
@@ -4260,6 +4305,17 @@ impl Scout4All {
         self.runtime
             .block_on(local_archives::rename(&*self.store, id, &name))
             .map_err(|e| self.archive_failed(e))
+    }
+
+    /// What of videos goes deleting the archive, to tell before.
+    pub fn local_archive_videos(
+        &self,
+        archive_id: String,
+    ) -> Result<LocalArchiveVideos, MobileError> {
+        let id = parse_id(&archive_id)?;
+        Ok(videos_under(
+            &self.data_dir.join(layout::archive_folder(&id)),
+        ))
     }
 
     /// Removes the archive and all it holds, for good: not the open one.
@@ -7632,6 +7688,25 @@ pub(crate) mod tests {
         let aside = archive_config(&dir, id).with_file_name(UNREADABLE_CONFIG);
         assert_eq!(std::fs::read_to_string(aside).unwrap(), "{ not json");
         assert!(archive.terms_seen());
+    }
+
+    #[test]
+    fn the_videos_of_an_archive_counted_from_any_open_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, id) = app_in_archive(&dir);
+        let videos = dir.path().join(layout::archive_folder(&id)).join(".videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        std::fs::write(videos.join("a.MP4"), [0; 10]).unwrap();
+        std::fs::write(videos.join("b.h264"), [0; 5]).unwrap();
+        std::fs::write(videos.join("b.idx"), [0; 99]).unwrap();
+        let both = LocalArchiveVideos {
+            count: 2,
+            bytes: 15,
+        };
+
+        for open in [archive, app(&dir, "it")] {
+            assert_eq!(open.local_archive_videos(id.to_string()).unwrap(), both);
+        }
     }
 
     #[test]
