@@ -5,7 +5,7 @@
 #[cfg(test)]
 mod tests {
     use crate::{
-        assets::PHOTO_SIDE,
+        assets::{PHOTO_SIDE, decode_image},
         faces::{PhotoError, Square, crop_face, crop_square, mask_in, mask_of},
     };
     use image::{
@@ -62,6 +62,35 @@ mod tests {
         ] {
             let cropped = crop_face(&jpeg_with_orientation(&stored, orientation));
             assert!(cropped.is_ok(), "orientation {orientation}: {cropped:?}");
+        }
+    }
+
+    #[test]
+    fn a_photo_is_turned_as_its_exif_says() {
+        // wider than tall, red on the left, blue on the right
+        let upright = DynamicImage::ImageRgb8(RgbImage::from_fn(40, 20, |x, _| match x < 20 {
+            true => Rgb([255, 0, 0]),
+            false => Rgb([0, 0, 255]),
+        }));
+        for (orientation, stored) in [
+            (1, upright.clone()),
+            (3, upright.rotate180()),
+            (6, upright.rotate270()),
+            (8, upright.rotate90()),
+        ] {
+            let seen = decode_image(&jpeg_with_orientation(&stored, orientation))
+                .unwrap()
+                .to_rgb8();
+            assert_eq!(seen.dimensions(), (40, 20), "orientation {orientation}");
+            let (left, right) = (seen.get_pixel(5, 10), seen.get_pixel(34, 10));
+            assert!(
+                left[0] > 200 && left[2] < 60,
+                "orientation {orientation}: {left:?}"
+            );
+            assert!(
+                right[2] > 200 && right[0] < 60,
+                "orientation {orientation}: {right:?}"
+            );
         }
     }
 

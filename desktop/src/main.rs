@@ -408,6 +408,43 @@ impl shots::Open {
 }
 
 impl App {
+    /// The app on `core`, its home on screen: what `load` reads, without
+    /// the data folder of the user (the tests make their own).
+    fn on(
+        core: Arc<Scout4All>,
+        dir: PathBuf,
+        language: LanguageEnum,
+        keys: ScoutingKeys,
+        theme: Option<bool>,
+    ) -> App {
+        let home = HomeScreen::new(&core, Home::default());
+        App {
+            core,
+            dir,
+            language,
+            keys,
+            settings: None,
+            strings: strings::strings(language),
+            theme,
+            system_dark: true,
+            screen: Screen::Home(Box::new(home)),
+            error: None,
+            notice: None,
+            importing: None,
+            sharing: None,
+            terms: None,
+            focused: None,
+            update: Update::None,
+            video_window: None,
+            preview_asked: false,
+            preview_window: None,
+            recording_preview: live::preview::Preview::default(),
+            recorder: None,
+            recorder_status: None,
+            parked: None,
+        }
+    }
+
     /// Reads the configuration and the data: on a thread, the splash on
     /// screen meanwhile. `quiet` for the screenshots: nothing sent, no
     /// terms over the screens.
@@ -440,32 +477,11 @@ impl App {
                 Err(_) => std::process::exit(1),
             },
         };
-        let home = HomeScreen::new(&core, Home::default());
+        // the screenshots always dark, whatever was chosen
+        let theme = if quiet { None } else { theme };
         let mut app = App {
-            core,
-            dir,
-            language,
-            keys,
-            settings: None,
-            strings,
-            // the screenshots always dark, whatever was chosen
-            theme: if quiet { None } else { theme },
-            system_dark: true,
-            screen: Screen::Home(Box::new(home)),
             error,
-            notice: None,
-            importing: None,
-            sharing: None,
-            terms: None,
-            focused: None,
-            update: Update::None,
-            video_window: None,
-            preview_asked: false,
-            preview_window: None,
-            recording_preview: live::preview::Preview::default(),
-            recorder: None,
-            recorder_status: None,
-            parked: None,
+            ..App::on(core, dir, language, keys, theme)
         };
         // the recordings cut short last time (the app closed while
         // recording): made videos of their matches
@@ -2459,5 +2475,62 @@ mod tests {
             training_go("team", training::screen::Outcome::Venues),
             Go::Venues(Some(t)) if t == "team"
         ));
+    }
+
+    /// The app on the data of `dir`, its terms of use on screen.
+    fn over_the_terms(dir: &tempfile::TempDir, core: Arc<Scout4All>) -> App {
+        let mut app = App::on(
+            core,
+            dir.path().to_path_buf(),
+            LanguageEnum::It,
+            ScoutingKeys::default().normalized(),
+            None,
+        );
+        app.terms = Some(app.core.terms());
+        app
+    }
+
+    fn path(dir: &tempfile::TempDir) -> String {
+        dir.path().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn on_the_terms_space_turns_the_statistics_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Scout4All::for_tests(path(&dir), "it".into()).unwrap();
+        let mut app = over_the_terms(&dir, core);
+        let s = app.strings;
+        assert!(
+            app.terms_hints()
+                .iter()
+                .any(|(_, h)| h == s.send_statistics)
+        );
+        assert!(app.core.analytics_enabled());
+
+        assert!(app.on_terms(&Message::Key(scout4all_keys::key!(space))));
+
+        assert!(!app.core.analytics_enabled());
+        assert!(app.terms.is_some());
+    }
+
+    #[test]
+    fn without_a_server_the_terms_offer_no_choice_about_the_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Scout4All::for_tests_without_server(path(&dir), "it".into()).unwrap();
+        let mut app = over_the_terms(&dir, core);
+        let s = app.strings;
+        let hints = app.terms_hints();
+        assert!(!hints.iter().any(|(_, h)| h == s.send_statistics));
+        assert!(hints.iter().any(|(_, h)| h == s.accept_terms));
+
+        app.on_terms(&Message::Key(scout4all_keys::key!(space)));
+        app.on_terms(&Message::ToggleStatistics);
+
+        // the consent untouched, the terms still to accept
+        assert!(app.core.analytics_enabled());
+        assert!(app.terms.is_some());
+        app.on_terms(&Message::Key(scout4all_keys::key!(enter)));
+        assert!(app.terms.is_none());
+        assert!(app.core.terms_seen());
     }
 }

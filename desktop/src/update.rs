@@ -300,6 +300,17 @@ mod release_tests {
         assert_eq!(newer(THEIRS, &url, NEW_VERSION).unwrap(), None);
     }
 
+    /// A build without a repository on GitHub doesn't ask: asking an API
+    /// where nothing listens would be an error.
+    #[test]
+    fn a_build_not_on_github_looks_for_no_release() {
+        let nowhere = "http://127.0.0.1:9";
+        assert!(newer(THEIRS, nowhere, "0.13.0").is_err());
+        for repository in ["", "https://gitlab.com/them/scout"] {
+            assert_eq!(newer(repository, nowhere, "0.13.0").unwrap(), None);
+        }
+    }
+
     #[test]
     fn an_asset_that_is_not_scout4all_is_refused() {
         let dir = TempDir::new().unwrap();

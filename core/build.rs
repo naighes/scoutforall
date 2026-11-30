@@ -2,6 +2,9 @@
 //! from the environment or, for those it doesn't have, from the `.env` file
 //! at the root of the workspace.
 
+mod dot_env;
+
+use dot_env::value_in;
 use std::{env, fs, path::Path};
 
 const VARIABLES: [&str; 7] = [
@@ -22,6 +25,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}", file.display());
     }
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=dot_env.rs");
     let written = fs::read_to_string(file).unwrap_or_default();
     for name in VARIABLES {
         println!("cargo:rerun-if-env-changed={name}");
@@ -29,13 +33,4 @@ fn main() {
             println!("cargo:rustc-env={name}={value}");
         }
     }
-}
-
-/// The value of `name` in lines of `NAME=value`, with or without quotes;
-/// a line that starts with `#` is a comment.
-fn value_in(file: &str, name: &str) -> Option<String> {
-    file.lines()
-        .filter_map(|line| line.trim().split_once('='))
-        .find(|(key, _)| key.trim() == name)
-        .map(|(_, value)| value.trim().trim_matches(['"', '\'']).to_string())
 }

@@ -26,6 +26,7 @@ mod country_tests;
 mod cover_tests;
 mod db_tests;
 mod domain_tests;
+mod dot_env_tests;
 mod dvw_both_tests;
 mod dvw_decide_tests;
 mod dvw_import_tests;
