@@ -134,6 +134,7 @@ uniffi::setup_scaffolding!();
 
 mod analysis;
 pub mod clock;
+pub mod collect;
 pub mod sender;
 pub use analysis::*;
 pub mod strip;
@@ -3812,6 +3813,16 @@ impl Scout4All {
     pub(crate) fn video_uses(&self) -> Result<Vec<VideoUse>, MobileError> {
         self.runtime
             .block_on(self.videos.uses())
+            .map_err(|e| MobileError::Failed {
+                reason: e.to_string(),
+            })
+    }
+
+    /// The files saved as one of `from` saved as `to` in every match
+    /// (`VideoProfiles::repoint`).
+    pub(crate) fn repoint(&self, from: &[String], to: &str, name: &str) -> Result<(), MobileError> {
+        self.runtime
+            .block_on(self.videos.repoint(from, to, name))
             .map_err(|e| MobileError::Failed {
                 reason: e.to_string(),
             })

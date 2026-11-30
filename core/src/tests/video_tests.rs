@@ -11,8 +11,8 @@ mod tests {
         video::{
             Anchor, AnchorSource, Correction, EventRef, StoredProfile, TimeEffect,
             VIDEO_PROFILE_VERSION, VideoFile, VideoProfile, VideoUse, anchor, anchor_on,
-            anchor_source, in_archive, in_order, offset_ms, place, resolved_path, start_from_name,
-            stored_path, users_of,
+            anchor_source, in_archive, in_order, offset_ms, outside, place, resolved_path,
+            start_from_name, stored_path, users_of,
         },
     };
     use chrono::{DateTime, FixedOffset, TimeDelta, TimeZone, Utc};
@@ -350,6 +350,7 @@ mod tests {
             opponent: "B".into(),
             start: DateTime::parse_from_rfc3339("2026-11-01T18:00:00+01:00").unwrap(),
             path: path.into(),
+            name: None,
         };
         let uses = [
             used(one, ".videos/a.mp4"),
@@ -368,6 +369,18 @@ mod tests {
         assert_eq!(found(".videos/a.mp4", Some(one)), [two]);
         assert_eq!(found(".videos/b.mp4", Some(two)), Vec::<Uuid>::new());
         assert_eq!(found(".videos/c.mp4", None), Vec::<Uuid>::new());
+        // to collect: the ones outside, each file once
+        let more = [
+            used(one, "/media/c.mp4"),
+            used(one, "content://docs/document/d"),
+            used(two, "/media/c.mp4"),
+        ];
+        let all = [uses.to_vec(), more.to_vec()].concat();
+        let paths: Vec<&str> = outside(data, &all)
+            .iter()
+            .map(|u| u.path.as_str())
+            .collect();
+        assert_eq!(paths, ["/media/c.mp4", "content://docs/document/d"]);
     }
 
     const MATCH_ID: &str = "2026-11-01_polisportiva";

@@ -28,7 +28,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Component, Path, PathBuf},
+};
 use uuid::Uuid;
 
 /// The version of the profile this version reads (`video.json` of the
@@ -256,6 +259,8 @@ pub struct VideoUse {
     pub start: DateTime<FixedOffset>,
     /// as saved
     pub path: String,
+    /// as the user named it, when told
+    pub name: Option<String>,
 }
 
 /// The matches among `uses` with the file of the saved path, `own` left
@@ -277,6 +282,18 @@ pub fn users_of<'a>(
         })
 }
 
+/// The files outside the archive among `uses`, the ones to collect into it:
+/// each once, by its first use (`users_of` tells all its matches).
+pub fn outside<'a>(archive_folder: &Path, uses: &'a [VideoUse]) -> Vec<&'a VideoUse> {
+    let mut seen = HashSet::new();
+    uses.iter()
+        .filter(|u| {
+            !in_archive(archive_folder, &u.path)
+                && seen.insert(resolved_path(archive_folder, &u.path))
+        })
+        .collect()
+}
+
 /// Where the profiles of the videos of the matches are kept.
 #[async_trait]
 pub trait VideoProfiles: Send + Sync {
@@ -286,6 +303,10 @@ pub trait VideoProfiles: Send + Sync {
     /// The files of the videos of all the matches, the oldest match first:
     /// only of this archive, the others are never read.
     async fn uses(&self) -> Result<Vec<VideoUse>, AppError>;
+
+    /// The files saved as one of `from` are the one saved as `to` from now
+    /// on, in every match, all at once; `name` kept by the ones without.
+    async fn repoint(&self, from: &[String], to: &str, name: &str) -> Result<(), AppError>;
 
     /// Saves the profile of the match of team A `team_id`.
     async fn write(

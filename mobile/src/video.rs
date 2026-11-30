@@ -13,7 +13,9 @@ use crate::{
 use chrono::FixedOffset;
 use scout4all_core::{
     shapes::{enums::PhaseEnum, r#match::MatchEntry},
-    video::{self, Anchor, AnchorSource, EventRef, StoredProfile, VideoFile, VideoProfile},
+    video::{
+        self, Anchor, AnchorSource, EventRef, StoredProfile, VideoFile, VideoProfile, VideoUse,
+    },
     video_copy::{self, Content, CopyError},
 };
 use serde::{Deserialize, Serialize};
@@ -242,6 +244,14 @@ struct Review {
     picked: Option<Vec<EventRef>>,
 }
 
+pub(crate) fn video_user(u: &VideoUse) -> VideoUser {
+    VideoUser {
+        team: u.team.clone(),
+        opponent: u.opponent.clone(),
+        day: u.start.format("%Y-%m-%d").to_string(),
+    }
+}
+
 fn content(size: u64, sha256: &str) -> Content {
     Content {
         size,
@@ -351,11 +361,7 @@ impl Scout4All {
                 let users: Vec<VideoUser> =
                     video::users_of(self.archive_folder(), &uses, &path, Some(own))
                         .into_iter()
-                        .map(|u| VideoUser {
-                            team: u.team.clone(),
-                            opponent: u.opponent.clone(),
-                            day: u.start.format("%Y-%m-%d").to_string(),
-                        })
+                        .map(video_user)
                         .collect();
                 (!users.is_empty()).then_some(SharedVideo { path, users })
             })
@@ -960,7 +966,7 @@ impl Review {
 }
 
 /// The end of a path, or of a `content://` (its last part, decoded).
-fn file_name(path: &str) -> String {
+pub(crate) fn file_name(path: &str) -> String {
     let last = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let decoded = percent_decoded(last);
     // a document of Android: "primary:Movies/20261101 175252.mp4"
@@ -1298,7 +1304,7 @@ pub fn written(ms: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tests::PNG;
     use crate::{DetailFilter, DvwChoice, DvwOpponent, DvwSide, StatsScope};
@@ -1424,7 +1430,7 @@ mod tests {
     }
 
     /// The match of the fixture imported, its team and its id.
-    fn imported(dir: &tempfile::TempDir) -> (Arc<Scout4All>, String, String) {
+    pub(crate) fn imported(dir: &tempfile::TempDir) -> (Arc<Scout4All>, String, String) {
         let app =
             Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "en".into()).unwrap();
         let choice = DvwChoice {
