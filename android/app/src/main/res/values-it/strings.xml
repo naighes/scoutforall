@@ -260,6 +260,12 @@
     <string name="delete_local_archive">Elimina l’archivio</string>
     <string name="delete_local_archive_text">Eliminare “%1$s” e tutto quello che contiene: squadre, partite e scouting. I video sul telefono restano.</string>
     <string name="delete_local_archive_name">Per confermare, scrivi il nome: “%1$s”</string>
+    <string name="collect_videos">Raccogli i video</string>
+    <string name="collect_ask">Da copiare nell\'archivio: %1$s, di %2$s, %3$s in tutto (liberi %4$s).</string>
+    <string name="collect_yes">Copia</string>
+    <string name="collect_nothing">Non ci sono video da copiare: quelli delle partite sono già nell\'archivio.</string>
+    <string name="collect_not_found">Non trovati, restano come sono: %1$s</string>
+    <string name="collect_cancelled">Interrotto. Rilanciando si copiano quelli rimasti.</string>
     <!-- archives -->
     <string name="export_team">Condividi squadra</string>
     <string name="export_match">Condividi partita</string>
@@ -558,6 +564,10 @@
     <string name="delete_competition">Elimina competizione</string>
     <string name="delete_competition_text">La competizione %1$s sarà eliminata. Le sue partite (%2$d) restano, senza competizione.</string>
     <string name="delete_competition_unused">La competizione %1$s sarà eliminata: nessuna partita la usa.</string>
+    <plurals name="video_files_count">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d file</item>
+    </plurals>
     <plurals name="matches_count">
         <item quantity="one">%d partita</item>
         <item quantity="other">%d partite</item>

@@ -261,6 +261,12 @@
     <string name="delete_local_archive">Delete the archive</string>
     <string name="delete_local_archive_text">Delete “%1$s” and all it holds: teams, matches and scouting. The videos on the phone stay.</string>
     <string name="delete_local_archive_name">To confirm, write the name: “%1$s”</string>
+    <string name="collect_videos">Collect the videos</string>
+    <string name="collect_ask">To copy into the archive: %1$s, used by %2$s, %3$s in all (%4$s free).</string>
+    <string name="collect_yes">Copy</string>
+    <string name="collect_nothing">There are no videos to copy: the ones of the matches are in the archive already.</string>
+    <string name="collect_not_found">Not found, left as they are: %1$s</string>
+    <string name="collect_cancelled">Stopped. Run it again to copy the ones left.</string>
     <!-- archives -->
     <string name="export_team">Share team</string>
     <string name="export_match">Share match</string>
@@ -560,6 +566,10 @@
     <string name="delete_competition">Delete competition</string>
     <string name="delete_competition_text">The competition %1$s will be deleted. Its matches (%2$d) stay, without a competition.</string>
     <string name="delete_competition_unused">The competition %1$s will be deleted: no match is played in it.</string>
+    <plurals name="video_files_count">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
     <plurals name="matches_count">
         <item quantity="one">%d match</item>
         <item quantity="other">%d matches</item>

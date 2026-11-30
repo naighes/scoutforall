@@ -432,7 +432,7 @@ private fun toldNotice(told: List<Told>): Notice {
     return Notice(level, said.joinToString("\n\n") { it.text })
 }
 
-private fun usedDay(day: String): String =
+internal fun usedDay(day: String): String =
     runCatching { dayText(java.time.LocalDate.parse(day)) }.getOrDefault(day)
 
 /** Whether the files added are copied into the archive, and what it means. */

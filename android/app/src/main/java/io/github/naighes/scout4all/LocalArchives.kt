@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.naighes.scout4all.core.LocalArchiveEntry
 import io.github.naighes.scout4all.core.MobileException
 import kotlinx.coroutines.launch
@@ -57,7 +58,7 @@ private const val NEW = ""
 /** The archives, as on the desktop: a touch opens one, and the app starts
  * again on it; new ones, their names and their deletion, confirmed by
  * writing the name. The default one keeps its name and is never deleted,
- * nor is the open one. */
+ * nor is the open one, whose videos are collected into it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalArchivesScreen(onBack: () -> Unit) {
@@ -76,6 +77,8 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     FailureDialog(error) { error = null }
+    val collect = viewModel<CollectModel>()
+    CollectDialog(collect)
     val open = { archive: LocalArchiveEntry ->
         scope.launch {
             try {
@@ -116,6 +119,12 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
                             onRename = { naming = archive.id },
                             onDelete = { deleting = archive.id },
                         )
+                        // under the open one only: the others are never read
+                        if (archive.open) {
+                            TextButton(onClick = { collect.ask(app) }, Modifier.padding(horizontal = 12.dp)) {
+                                Text(stringResource(R.string.collect_videos))
+                            }
+                        }
                     }
                 }
                 naming?.let { id ->

@@ -44,8 +44,10 @@ class DocumentsOfTest : ContentProvider() {
         }
     }
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        onOpen()
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 
     override fun getType(uri: Uri) = "video/mp4"
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
@@ -54,6 +56,9 @@ class DocumentsOfTest : ContentProvider() {
 
     companion object {
         lateinit var file: File
+
+        /** what a test does as the video is opened */
+        var onOpen: () -> Unit = {}
     }
 }
 
@@ -67,6 +72,7 @@ class VideoCopyTest {
     @Before
     fun aDocument() {
         DocumentsOfTest.file = File(app.cacheDir, "original.mp4").apply { writeText("a video") }
+        DocumentsOfTest.onOpen = {}
         Robolectric.setupContentProvider(DocumentsOfTest::class.java, AUTHORITY)
     }
 

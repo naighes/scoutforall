@@ -259,6 +259,12 @@
     <string name="delete_local_archive">アーカイブを削除</string>
     <string name="delete_local_archive_text">「%1$s」とその中のすべて（チーム、試合、スカウティング）を削除しますか？ スマートフォンの動画は残ります。</string>
     <string name="delete_local_archive_name">確認のため、名前「%1$s」を入力してください</string>
+    <string name="collect_videos">動画を集める</string>
+    <string name="collect_ask">アーカイブにコピーするのは%1$s（%2$sで使用）、合計%3$sです（空き容量%4$s）。</string>
+    <string name="collect_yes">コピー</string>
+    <string name="collect_nothing">コピーする動画はありません。試合の動画はすべてアーカイブにあります。</string>
+    <string name="collect_not_found">見つからないためそのままにします: %1$s</string>
+    <string name="collect_cancelled">中断しました。もう一度実行すると残りをコピーします。</string>
     <!-- archives -->
     <string name="export_team">チームを共有</string>
     <string name="export_match">試合を共有</string>
@@ -557,6 +563,9 @@
     <string name="delete_competition">大会を削除</string>
     <string name="delete_competition_text">大会%1$sを削除します。試合（%2$d）は大会なしで残ります。</string>
     <string name="delete_competition_unused">大会%1$sを削除します：この大会の試合はありません。</string>
+    <plurals name="video_files_count">
+        <item quantity="other">%d件のファイル</item>
+    </plurals>
     <plurals name="matches_count">
         <item quantity="other">%d 試合</item>
     </plurals>
