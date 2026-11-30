@@ -6,9 +6,14 @@
 //!
 //! The default archive has no id, no descriptor and a name of the app's:
 //! it can't be renamed nor deleted from here.
+//!
+//! No two archives have the same name, whatever the case: the one of the
+//! default archive is taken too, in every language of the app.
 
 use crate::{
     errors::{AppError, IOError},
+    localization::labels,
+    shapes::enums::LanguageEnum,
     storage::{Store, StoreEntry, layout, write_json},
 };
 use serde::{Deserialize, Serialize};
@@ -27,6 +32,8 @@ pub struct LocalArchive {
 pub enum LocalArchiveError {
     #[error("an archive needs a name")]
     EmptyName,
+    #[error("another archive has that name")]
+    NameTaken,
     #[error("no such archive")]
     NotFound,
     #[error("the open archive can't be deleted")]
@@ -71,6 +78,7 @@ pub async fn list(store: &dyn Store) -> Result<Vec<LocalArchive>, AppError> {
 /// A new empty archive.
 pub async fn create(store: &dyn Store, name: &str) -> Result<LocalArchive, LocalArchiveError> {
     let name = trimmed(name)?;
+    free(store, &name, None).await?;
     let id = Uuid::new_v4();
     write(
         store,
@@ -91,6 +99,7 @@ pub async fn create(store: &dyn Store, name: &str) -> Result<LocalArchive, Local
 pub async fn rename(store: &dyn Store, id: Uuid, name: &str) -> Result<(), LocalArchiveError> {
     let name = trimmed(name)?;
     existing(store, &id).await?;
+    free(store, &name, Some(id)).await?;
     let kept = descriptor(store, &id).await?.unwrap_or_default();
     write(store, &id, Descriptor { name, ..kept }).await?;
     Ok(())
@@ -117,6 +126,25 @@ fn trimmed(name: &str) -> Result<String, LocalArchiveError> {
     match name.trim() {
         "" => Err(LocalArchiveError::EmptyName),
         name => Ok(name.to_string()),
+    }
+}
+
+/// An error when `name` is the one of the default archive or of an archive
+/// other than `own`.
+async fn free(store: &dyn Store, name: &str, own: Option<Uuid>) -> Result<(), LocalArchiveError> {
+    let wanted = name.to_lowercase();
+    let same = |other: &str| other.trim().to_lowercase() == wanted;
+    let default = LanguageEnum::ALL
+        .into_iter()
+        .any(|language| same(labels(language).main_archive));
+    let taken = default
+        || list(store)
+            .await?
+            .iter()
+            .any(|a| Some(a.id) != own && a.name.as_deref().is_some_and(same));
+    match taken {
+        true => Err(LocalArchiveError::NameTaken),
+        false => Ok(()),
     }
 }
 

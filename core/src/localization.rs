@@ -14,6 +14,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 pub struct Labels {
     pub error: &'static str,
+    /// the name of the default archive (`local_archives`)
+    pub main_archive: &'static str,
     /// the errors of the files and of the network, by their kind (see
     /// `AppError::message`)
     pub io_not_found: &'static str,
@@ -471,6 +473,7 @@ const EN: Labels = Labels {
     io_database_newer: "the data were saved by a newer version of the app: update it",
     point_sequence: "point sequence",
     setter_prefix: "S",
+    main_archive: "Main archive",
     players: "players",
     global: "global",
     faults: "faults",
@@ -846,6 +849,7 @@ const IT: Labels = Labels {
     io_database_newer: "i dati sono stati salvati da una versione più recente dell'app: aggiornala",
     point_sequence: "sequenza punti",
     setter_prefix: "P",
+    main_archive: "Archivio principale",
     players: "giocatori",
     global: "globale",
     faults: "falli",
@@ -1221,6 +1225,7 @@ const PT: Labels = Labels {
     io_database_newer: "os dados foram salvos por uma versão mais recente do app: atualize-o",
     point_sequence: "sequência de pontos",
     setter_prefix: "P",
+    main_archive: "Arquivo principal",
     players: "jogadores",
     global: "geral",
     faults: "faltas",
@@ -1596,6 +1601,7 @@ const PL: Labels = Labels {
     io_database_newer: "dane zostały zapisane przez nowszą wersję aplikacji: zaktualizuj ją",
     point_sequence: "sekwencja punktów",
     setter_prefix: "R",
+    main_archive: "Główne archiwum",
     players: "zawodnicy",
     global: "ogółem",
     faults: "błędy techniczne",
@@ -1971,6 +1977,7 @@ const JA: Labels = Labels {
     io_database_newer: "データは新しいバージョンのアプリで保存されています。アプリを更新してください",
     point_sequence: "得点経過",
     setter_prefix: "S",
+    main_archive: "メインアーカイブ",
     players: "選手",
     global: "全体",
     faults: "反則",
