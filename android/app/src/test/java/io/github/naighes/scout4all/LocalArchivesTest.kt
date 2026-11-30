@@ -1,0 +1,147 @@
+package io.github.naighes.scout4all
+
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class LocalArchivesTest {
+    @get:Rule val rule = createComposeRule()
+
+    private fun show() = rule.setContent { Scout4AllTheme { LocalArchivesScreen(onBack = {}) } }
+
+    private fun names() = core { core -> core.localArchives().map { it.name } }
+
+    private fun idOf(name: String) = core { core -> core.localArchives().first { it.name == name }.id!! }
+
+    private fun main() = names().first()
+
+    private fun touch(text: String) = rule.onNode(hasText(text) and hasClickAction()).performClick()
+
+    private fun new() = rule.onNodeWithContentDescription(string(R.string.new_local_archive)).performClick()
+
+    private fun write(text: String) = rule.onNode(hasSetTextAction()).performTextReplacement(text)
+
+    private fun icon(action: Int, name: String) = rule.onNodeWithContentDescription("${string(action)}: $name")
+
+    /** What the config of the app remembers. */
+    private fun remembered() = File(app.filesDir, "scout4all/config.json").takeIf { it.exists() }?.readText().orEmpty()
+
+    @Test
+    fun anArchiveCreatedAndRenamed() {
+        show()
+        rule.waitForText(string(R.string.local_archive_in_use))
+        // the default one keeps its name and stays
+        icon(R.string.rename_local_archive, main()).assertDoesNotExist()
+        icon(R.string.delete_local_archive, main()).assertDoesNotExist()
+
+        new()
+        write("Beach")
+        touch(string(R.string.save))
+        rule.waitForText("Beach")
+        assertEquals(listOf(main(), "Beach"), names())
+        // not opened by itself
+        assertEquals(0, (app as TestApplication).startedAgain)
+
+        icon(R.string.rename_local_archive, "Beach").performClick()
+        write("Under 16")
+        rule.onNode(hasSetTextAction()).performImeAction()
+        rule.waitForText("Under 16")
+        assertEquals(listOf(main(), "Under 16"), names())
+    }
+
+    @Test
+    fun aNameRefusedIsToldUnderIt() {
+        core { it.createLocalArchive("Beach") }
+        show()
+        rule.waitForText("Beach")
+
+        new()
+        write(" beach ")
+        touch(string(R.string.save))
+        // the dialog stays, with why
+        // the tests run in English
+        rule.waitForText("Another archive has this name")
+        rule.onNode(hasSetTextAction()).assertExists()
+        assertEquals(listOf(main(), "Beach"), names())
+    }
+
+    @Test
+    fun anArchiveOpenedStartsTheAppAgain() {
+        core { it.createLocalArchive("Beach") }
+        val id = idOf("Beach")
+        show()
+        rule.waitForText("Beach")
+
+        touch("Beach")
+
+        rule.waitFor { (app as TestApplication).startedAgain == 1 }
+        assertTrue(remembered(), remembered().contains(id))
+    }
+
+    @Test
+    fun theOpenOneTouchedIsOnlyRemembered() {
+        core { it.createLocalArchive("Beach") }
+        core { it.chooseArchive(idOf("Beach")) }
+        val name = main()
+        show()
+        rule.waitForText(name)
+
+        touch(name)
+
+        rule.waitFor { !remembered().contains("last_archive") }
+        assertEquals(0, (app as TestApplication).startedAgain)
+    }
+
+    @Test
+    fun anArchiveDeletedOnlyWithItsNameWritten() {
+        core { it.createLocalArchive("Beach") }
+        val folder = File(app.filesDir, "scout4all/.archives/${idOf("Beach")}")
+        show()
+        rule.waitForText("Beach")
+        val confirm = hasText(string(R.string.delete_local_archive)) and hasClickAction()
+
+        icon(R.string.delete_local_archive, "Beach").performClick()
+        listOf("", "Beac").forEach { written ->
+            write(written)
+            rule.onNode(confirm).assertIsNotEnabled()
+            rule.onNode(hasSetTextAction()).performImeAction()
+        }
+        assertTrue(folder.exists())
+
+        write(" beach ")
+        rule.onNode(confirm).assertIsEnabled().performClick()
+        rule.waitFor { names().size == 1 }
+        assertFalse(folder.exists())
+        rule.onNodeWithText("Beach").assertDoesNotExist()
+    }
+
+    @Test
+    fun theSettingsLeadToTheArchives() {
+        var asked = 0
+        rule.setContent {
+            Scout4AllTheme { SettingsScreen(onBack = {}, onTerms = {}, onAbout = {}, onArchives = { asked++ }) }
+        }
+        rule.waitForText(main())
+
+        touch(string(R.string.local_archives))
+
+        assertEquals(1, asked)
+    }
+}

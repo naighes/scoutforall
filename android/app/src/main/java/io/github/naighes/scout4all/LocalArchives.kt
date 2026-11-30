@@ -1,0 +1,267 @@
+package io.github.naighes.scout4all
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import io.github.naighes.scout4all.core.LocalArchiveEntry
+import io.github.naighes.scout4all.core.MobileException
+import kotlinx.coroutines.launch
+
+private sealed interface LocalArchivesState {
+    data object Loading : LocalArchivesState
+    data class Loaded(val archives: List<LocalArchiveEntry>) : LocalArchivesState
+    data class Failed(val message: String) : LocalArchivesState
+}
+
+/** The archive created has no id yet, in the dialog of its name. */
+private const val NEW = ""
+
+/** The archives, as on the desktop: a touch opens one, and the app starts
+ * again on it; new ones, their names and their deletion, confirmed by
+ * writing the name. The default one keeps its name and is never deleted,
+ * nor is the open one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocalArchivesScreen(onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as Scout4AllApplication
+    val scope = rememberCoroutineScope()
+    var changes by rememberSaveable { mutableIntStateOf(0) }
+    val state by produceState<LocalArchivesState>(LocalArchivesState.Loading, changes) {
+        value = try {
+            LocalArchivesState.Loaded(app.core { it.localArchives() })
+        } catch (e: MobileException) {
+            LocalArchivesState.Failed(e.reason)
+        }
+    }
+    // the id of the archive whose name is written, NEW for a new one
+    var naming by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    FailureDialog(error) { error = null }
+    val open = { archive: LocalArchiveEntry ->
+        scope.launch {
+            try {
+                app.core { it.chooseArchive(archive.id) }
+                // the open one only remembered, e.g. in place of one that
+                // couldn't be opened
+                if (!archive.open) app.startAgain()
+            } catch (e: MobileException) {
+                error = e.reason
+            }
+        }
+        Unit
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.local_archives), Modifier.title()) },
+                navigationIcon = { BackButton(onBack) },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { naming = NEW }) {
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_local_archive))
+            }
+        },
+    ) { padding ->
+        val modifier = Modifier.fillMaxSize().padding(padding)
+        when (val s = state) {
+            LocalArchivesState.Loading -> Centered(modifier) { CircularProgressIndicator() }
+            is LocalArchivesState.Failed -> LoadFailed(s.message, modifier)
+            is LocalArchivesState.Loaded -> {
+                // the last one scrolls above the button
+                LazyColumn(modifier, contentPadding = PaddingValues(bottom = 88.dp)) {
+                    items(s.archives, key = { it.id.orEmpty() }) { archive ->
+                        ArchiveRow(
+                            archive,
+                            onClick = { open(archive) },
+                            onRename = { naming = archive.id },
+                            onDelete = { deleting = archive.id },
+                        )
+                    }
+                }
+                naming?.let { id ->
+                    val renamed = s.archives.firstOrNull { it.id == id }
+                    NameDialog(
+                        renamed,
+                        onSaved = {
+                            naming = null
+                            changes++
+                        },
+                        onDismiss = { naming = null },
+                    )
+                }
+                s.archives.firstOrNull { it.id != null && it.id == deleting }?.let { archive ->
+                    TypedDeletionDialog(
+                        archive.name,
+                        onConfirm = {
+                            deleting = null
+                            scope.launch {
+                                try {
+                                    app.core { core -> archive.id?.let(core::deleteLocalArchive) }
+                                    changes++
+                                } catch (e: MobileException) {
+                                    error = e.reason
+                                }
+                            }
+                        },
+                        onDismiss = { deleting = null },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveRow(
+    archive: LocalArchiveEntry,
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) = BoxRow(
+    onClick = onClick,
+    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+    head = { Initials(archive.name.take(1).uppercase()) },
+    tail = {
+        Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (archive.id != null) {
+                IconButton(onClick = onRename) {
+                    Icon(Icons.Filled.Edit, contentDescription = "${stringResource(R.string.rename_local_archive)}: ${archive.name}")
+                }
+                if (!archive.open) {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Filled.Delete, contentDescription = "${stringResource(R.string.delete_local_archive)}: ${archive.name}")
+                    }
+                }
+            }
+        }
+    },
+) {
+    Text(archive.name, style = MaterialTheme.typography.bodyLarge)
+    if (archive.open) {
+        Text(
+            stringResource(R.string.local_archive_in_use),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** The name of a new archive, or of `renamed`; a name refused is told
+ * under it. A new one is not opened. */
+@Composable
+private fun NameDialog(renamed: LocalArchiveEntry?, onSaved: () -> Unit, onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as Scout4AllApplication
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable { mutableStateOf(renamed?.name.orEmpty()) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val save = {
+        scope.launch {
+            try {
+                app.core { core ->
+                    when (val id = renamed?.id) {
+                        null -> core.createLocalArchive(name).let {}
+                        else -> core.renameLocalArchive(id, name)
+                    }
+                }
+                onSaved()
+            } catch (e: MobileException) {
+                error = e.reason
+            }
+        }
+        Unit
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        // as the deletion: the width by hand
+        modifier = Modifier.padding(horizontal = 24.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        title = {
+            Text(stringResource(if (renamed == null) R.string.new_local_archive else R.string.rename_local_archive))
+        },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    error = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.name)) },
+                singleLine = true,
+                isError = error != null,
+                supportingText = noteOf(error),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+            )
+        },
+        confirmButton = { TextButton(onClick = save) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** An archive is deleted only once its name is written. */
+@Composable
+private fun TypedDeletionDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    var written by rememberSaveable { mutableStateOf("") }
+    val named = sameName(written, name)
+    DeletionDialog(
+        stringResource(R.string.delete_local_archive_text, name),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        confirm = stringResource(R.string.delete_local_archive),
+        enabled = named,
+    ) {
+        OutlinedTextField(
+            value = written,
+            onValueChange = { written = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.delete_local_archive_name, name)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (named) onConfirm() }),
+        )
+    }
+}

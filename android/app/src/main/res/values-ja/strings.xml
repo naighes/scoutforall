@@ -252,6 +252,13 @@
     <string name="report_body">何が起きましたか？\n\n本来はどうなるはずでしたか？\n\n---\n%1$s</string>
     <string name="no_app_to_open">開けるアプリがありません</string>
     <string name="settings_not_saved">設定を保存できませんでした: %1$s</string>
+    <string name="local_archives">アーカイブ</string>
+    <string name="new_local_archive">新しいアーカイブ</string>
+    <string name="rename_local_archive">名前を変更</string>
+    <string name="local_archive_in_use">使用中</string>
+    <string name="delete_local_archive">アーカイブを削除</string>
+    <string name="delete_local_archive_text">「%1$s」とその中のすべて（チーム、試合、スカウティング）を削除しますか？ スマートフォンの動画は残ります。</string>
+    <string name="delete_local_archive_name">確認のため、名前「%1$s」を入力してください</string>
     <!-- archives -->
     <string name="export_team">チームを共有</string>
     <string name="export_match">試合を共有</string>

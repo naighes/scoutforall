@@ -459,6 +459,13 @@ class ScreensLayoutTest(private val screen: Size) {
     }
 
     @Test
+    fun theArchives() {
+        core { it.createLocalArchive("Pallavolo Città di Castello, settore giovanile femminile") }
+        val default = core { core -> core.localArchives().first().name }
+        assertFits("archives", default) { LocalArchivesScreen(onBack = {}) }
+    }
+
+    @Test
     fun theAbout() = assertFits("about", string(R.string.report_problem)) { AboutScreen(onBack = {}) }
 
     @Test

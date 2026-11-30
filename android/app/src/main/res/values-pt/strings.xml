@@ -253,6 +253,13 @@
     <string name="report_body">O que aconteceu?\n\nO que você esperava?\n\n---\n%1$s</string>
     <string name="no_app_to_open">Nenhum app pode abrir isto</string>
     <string name="settings_not_saved">Não foi possível salvar as configurações: %1$s</string>
+    <string name="local_archives">Arquivos</string>
+    <string name="new_local_archive">Novo arquivo</string>
+    <string name="rename_local_archive">Renomear</string>
+    <string name="local_archive_in_use">Em uso</string>
+    <string name="delete_local_archive">Excluir o arquivo</string>
+    <string name="delete_local_archive_text">Excluir “%1$s” e tudo o que contém: equipes, jogos e scouting. Os vídeos no telefone permanecem.</string>
+    <string name="delete_local_archive_name">Para confirmar, escreva o nome: “%1$s”</string>
     <!-- archives -->
     <string name="export_team">Compartilhar equipe</string>
     <string name="export_match">Compartilhar partida</string>
