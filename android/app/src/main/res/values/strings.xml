@@ -470,6 +470,13 @@
     <string name="video_point_lost">point lost</string>
     <string name="video_direct_error">direct error</string>
     <string name="video_add_files">Add files</string>
+    <string name="video_relink">Find the missing files</string>
+    <string name="video_relink_explained">Choose the folder where the missing files of this match are now: they are found by name (the folders inside it are not searched). The files are not moved or changed.</string>
+    <plurals name="video_relinked">
+        <item quantity="one">%1$d file linked again</item>
+        <item quantity="other">%1$d files linked again</item>
+    </plurals>
+    <string name="video_relink_left">Still missing: %1$s. A file is found by its name, if only one in the folder has it. If it was renamed, use \"Add files\".</string>
     <string name="video_copy_into_archive">Copy into the archive</string>
     <string name="video_copy_explained">The files are copied into the archive, which the app keeps for itself: they take twice the space, and the copies go away if the app is uninstalled or its data deleted. The originals are not touched.</string>
     <string name="video_copy_files">Copy these files into the archive</string>

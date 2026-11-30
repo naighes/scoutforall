@@ -108,6 +108,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -164,6 +165,10 @@ fun VideoScreen(request: VideoRequest, onBack: () -> Unit) {
         model.addFiles(context, uris)
     }
     val chooseFiles = { choose.launch(arrayOf("video/*")) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        tree?.let(model::relinkIn)
+    }
+    val chooseFolder = { folder.launch(null) }
     var montage by remember { mutableStateOf(false) }
     if (montage) MontageDialog(model) { montage = false }
     model.error?.let { NoticeDialog(Notice.error(it), model::dismissError) }
@@ -196,7 +201,7 @@ fun VideoScreen(request: VideoRequest, onBack: () -> Unit) {
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                UprightVideo(model, chooseFiles)
+                UprightVideo(model, chooseFiles, chooseFolder)
             }
         }
     }
@@ -242,7 +247,7 @@ private fun Immersive(on: Boolean) {
 }
 
 @Composable
-private fun ColumnScope.UprightVideo(model: VideoModel, chooseFiles: () -> Unit) {
+private fun ColumnScope.UprightVideo(model: VideoModel, chooseFiles: () -> Unit, chooseFolder: () -> Unit) {
     when {
         model.loading -> Centered(Modifier.fillMaxSize()) { CircularProgressIndicator() }
         model.review?.newer() == true -> Message(stringResource(R.string.video_newer))
@@ -268,7 +273,7 @@ private fun ColumnScope.UprightVideo(model: VideoModel, chooseFiles: () -> Unit)
                 when (VideoTab.entries[tab]) {
                     VideoTab.Events -> EventsList(model, Modifier.weight(1f))
                     VideoTab.Sync -> SyncPanel(model, Modifier.weight(1f))
-                    VideoTab.Files -> FilesPanel(model, chooseFiles, Modifier.weight(1f))
+                    VideoTab.Files -> FilesPanel(model, chooseFiles, chooseFolder, Modifier.weight(1f))
                 }
             }
         }
@@ -420,6 +425,12 @@ private fun toldNotice(told: List<Told>): Notice {
                 Notice.error(stringResource(what, files))
             }
             is Told.Originals -> Notice.info(stringResource(R.string.video_copied_originals, t.names.joinToString()))
+            is Told.Relinked -> {
+                val linked = if (t.found > 0) pluralStringResource(R.plurals.video_relinked, t.found, t.found) else null
+                val left = if (t.left.isEmpty()) null else stringResource(R.string.video_relink_left, t.left.joinToString())
+                val text = listOfNotNull(linked, left).joinToString("\n")
+                if (left == null) Notice.info(text) else Notice.warning(text)
+            }
             is Told.UsedBy -> Notice.warning(
                 t.files.map { (name, users) ->
                     val matches = users.joinToString { "${it.team} – ${it.opponent} (${usedDay(it.day)})" }
@@ -971,7 +982,7 @@ private fun TimeDialog(model: VideoModel, initial: String, onDismiss: () -> Unit
 /** The files of the video, in the order played: when each starts, how long
  * it is, moved or taken out; more added. */
 @Composable
-private fun FilesPanel(model: VideoModel, chooseFiles: () -> Unit, modifier: Modifier) = Column(
+private fun FilesPanel(model: VideoModel, chooseFiles: () -> Unit, chooseFolder: () -> Unit, modifier: Modifier) = Column(
     modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
 ) {
     model.files.forEachIndexed { i, f ->
@@ -1005,6 +1016,16 @@ private fun FilesPanel(model: VideoModel, chooseFiles: () -> Unit, modifier: Mod
         Text(stringResource(R.string.video_add_files))
     }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (model.lost.isNotEmpty()) {
+            OutlinedButton(onClick = chooseFolder, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.video_relink))
+            }
+            Text(
+                stringResource(R.string.video_relink_explained),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (model.copyable.isNotEmpty()) {
             OutlinedButton(onClick = model::copyFiles, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.video_copy_files))

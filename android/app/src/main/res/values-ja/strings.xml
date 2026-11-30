@@ -468,6 +468,12 @@
     <string name="video_point_lost">失点</string>
     <string name="video_direct_error">直接ミス</string>
     <string name="video_add_files">ファイルを追加</string>
+    <string name="video_relink">見つからないファイルを再リンク</string>
+    <string name="video_relink_explained">この試合の見つからないファイルが現在あるフォルダーを選んでください。ファイル名で探します（サブフォルダーは探しません）。ファイルは移動も変更もされません。</string>
+    <plurals name="video_relinked">
+        <item quantity="other">%1$d件のファイルを再リンクしました</item>
+    </plurals>
+    <string name="video_relink_left">まだ見つかりません: %1$s。フォルダー内に同じ名前のファイルが1つだけある場合に見つかります。名前を変更した場合は「ファイルを追加」を使ってください。</string>
     <string name="video_copy_into_archive">アーカイブにコピー</string>
     <string name="video_copy_explained">ファイルはアプリが管理するアーカイブにコピーされます。容量は2倍必要で、アプリをアンインストールするかデータを削除するとコピーは失われます。元のファイルは変更されません。</string>
     <string name="video_copy_files">これらのファイルをアーカイブにコピー</string>

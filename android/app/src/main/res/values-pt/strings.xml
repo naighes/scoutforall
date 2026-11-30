@@ -469,6 +469,14 @@
     <string name="video_point_lost">ponto perdido</string>
     <string name="video_direct_error">erro direto</string>
     <string name="video_add_files">Adicionar arquivos</string>
+    <string name="video_relink">Localizar os arquivos ausentes</string>
+    <string name="video_relink_explained">Escolha a pasta onde estão agora os arquivos ausentes deste jogo: são localizados pelo nome (as subpastas não são examinadas). Os arquivos não são movidos nem alterados.</string>
+    <plurals name="video_relinked">
+        <item quantity="one">%1$d arquivo religado</item>
+        <item quantity="many">%1$d arquivos religados</item>
+        <item quantity="other">%1$d arquivos religados</item>
+    </plurals>
+    <string name="video_relink_left">Ainda ausentes: %1$s. Um arquivo é localizado pelo nome, se só um na pasta o tiver. Se foi renomeado, use \"Adicionar arquivos\".</string>
     <string name="video_copy_into_archive">Copiar para o arquivo</string>
     <string name="video_copy_explained">Os arquivos são copiados para o arquivo, que o app guarda para si: ocupam o dobro do espaço, e as cópias são perdidas se o app for desinstalado ou os seus dados apagados. Os originais não são alterados.</string>
     <string name="video_copy_files">Copiar estes arquivos para o arquivo</string>

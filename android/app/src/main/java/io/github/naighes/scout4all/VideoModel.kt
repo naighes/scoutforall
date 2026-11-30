@@ -32,6 +32,7 @@ import io.github.naighes.scout4all.core.VideoLogos
 import io.github.naighes.scout4all.core.VideoReview
 import io.github.naighes.scout4all.core.VideoStanding
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -101,6 +102,9 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         private set
     /** the files (as saved) outside the archive that can be read */
     var copyable by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** the files (as saved) that can't be read, to look for in a folder */
+    var lost by mutableStateOf<Set<String>>(emptySet())
         private set
     /** the copies being made, if any: meanwhile nothing else is done */
     var copying by mutableStateOf<CopyProgress?>(null)
@@ -229,6 +233,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         player.clearMediaItems()
         missing = null
         copyable = emptySet()
+        lost = emptySet()
         durations = emptyList()
         val rows = r.files()
         if (rows.isNotEmpty() && !r.newer()) {
@@ -242,14 +247,15 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
             if (names.isNotEmpty()) app.onCore { r.nameFiles(names) }
             copyable = rows.zip(read).filter { (row, duration) -> !row.inArchive && duration != null }
                 .map { it.first.path }.toSet()
-            when (val lost = rows.zip(read).firstOrNull { it.second == null }) {
+            lost = rows.zip(read).filter { it.second == null }.map { it.first.path }.toSet()
+            when (val first = rows.zip(read).firstOrNull { it.second == null }) {
                 null -> {
                     durations = read.filterNotNull()
                     app.onCore { r.setDurations(durations.map { it.toULong() }) }
                     player.setMediaItems(rows.map { MediaItem.fromUri(uriOf(it.source)) })
                     player.prepare()
                 }
-                else -> missing = lost.first.name
+                else -> missing = first.first.name
             }
         }
         refresh()
@@ -627,6 +633,37 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
             }
         } catch (e: MobileException) {
             error = e.reason
+        }
+    }
+
+    /** The files of this match that can't be read looked for by name in the
+     * folder chosen, then played from where they are. The folder is kept
+     * readable only when something is found in it. */
+    fun relinkIn(tree: Uri) {
+        val r = review ?: return
+        val wanted = lost.toList()
+        if (wanted.isEmpty() || copying != null) return
+        viewModelScope.launch {
+            told = emptyList()
+            try {
+                val candidates = withContext(Dispatchers.IO) { filesOfFolder(app, tree) }
+                val outcome = app.onCore { r.relink(wanted, candidates) }
+                if (outcome.found > 0u) {
+                    // kept readable after the phone restarts
+                    runCatching {
+                        app.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    loadFiles()
+                }
+                told = listOf(Told.Relinked(outcome.found.toInt(), outcome.left))
+            } catch (e: MobileException) {
+                error = e.reason
+            } catch (e: IOException) {
+                error = e.localizedMessage ?: e.toString()
+            } catch (e: RuntimeException) {
+                // what the provider of the folder throws: gone, not readable
+                error = e.localizedMessage ?: e.toString()
+            }
         }
     }
 

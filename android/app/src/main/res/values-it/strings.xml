@@ -469,6 +469,14 @@
     <string name="video_point_lost">punto perso</string>
     <string name="video_direct_error">errore diretto</string>
     <string name="video_add_files">Aggiungi file</string>
+    <string name="video_relink">Ricollega i file mancanti</string>
+    <string name="video_relink_explained">Scegli la cartella in cui ora si trovano i file mancanti di questa partita: vengono ritrovati per nome (le sue sottocartelle non sono esaminate). I file non vengono spostati né modificati.</string>
+    <plurals name="video_relinked">
+        <item quantity="one">%1$d file ricollegato</item>
+        <item quantity="many">%1$d file ricollegati</item>
+        <item quantity="other">%1$d file ricollegati</item>
+    </plurals>
+    <string name="video_relink_left">Ancora mancanti: %1$s. Un file si ritrova dal nome, se nella cartella è uno solo ad averlo. Se è stato rinominato, usa \"Aggiungi file\".</string>
     <string name="video_copy_into_archive">Copia nell\'archivio</string>
     <string name="video_copy_explained">I file vengono copiati nell\'archivio, che l\'app tiene per sé: occupano il doppio dello spazio, e le copie si perdono se l\'app viene disinstallata o i suoi dati cancellati. Gli originali non vengono toccati.</string>
     <string name="video_copy_files">Copia questi file nell\'archivio</string>

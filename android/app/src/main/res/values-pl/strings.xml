@@ -471,6 +471,15 @@
     <string name="video_point_lost">punkt stracony</string>
     <string name="video_direct_error">błąd bezpośredni</string>
     <string name="video_add_files">Dodaj pliki</string>
+    <string name="video_relink">Znajdź brakujące pliki</string>
+    <string name="video_relink_explained">Wybierz folder, w którym są teraz brakujące pliki tego meczu: zostaną znalezione po nazwie (podfoldery nie są przeszukiwane). Pliki nie są przenoszone ani zmieniane.</string>
+    <plurals name="video_relinked">
+        <item quantity="one">Ponownie połączono %1$d plik</item>
+        <item quantity="few">Ponownie połączono %1$d pliki</item>
+        <item quantity="many">Ponownie połączono %1$d plików</item>
+        <item quantity="other">Ponownie połączono %1$d pliki</item>
+    </plurals>
+    <string name="video_relink_left">Nadal brakuje: %1$s. Plik jest znajdowany po nazwie, jeśli w folderze tylko jeden ją ma. Jeśli zmieniono mu nazwę, użyj \"Dodaj pliki\".</string>
     <string name="video_copy_into_archive">Kopiuj do archiwum</string>
     <string name="video_copy_explained">Pliki są kopiowane do archiwum, które aplikacja przechowuje dla siebie: zajmują dwa razy więcej miejsca, a kopie przepadają po odinstalowaniu aplikacji lub usunięciu jej danych. Oryginały pozostają bez zmian.</string>
     <string name="video_copy_files">Skopiuj te pliki do archiwum</string>
