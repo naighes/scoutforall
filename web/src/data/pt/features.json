@@ -3,7 +3,7 @@
     "id": "scouting",
     "eyebrow": "Scout",
     "title": "Minimização de erros",
-    "content": "Selecione o evento, o jogador e a avaliação. O rodízio, a fase de jogo e os jogadores em quadra determinam as opções disponíveis; placar e estatísticas são atualizados automaticamente.",
+    "content": "Selecione o evento, o jogador e a avaliação da ação. O rodízio, a fase de jogo e os jogadores em quadra determinam as opções disponíveis; placar e estatísticas são atualizados automaticamente.",
     "points": [
       "Fases de side-out e break, rodízios e líbero gerenciados automaticamente",
       "Substituições, trocas do líbero e do levantador diretamente durante o scout",
@@ -30,7 +30,7 @@
     "id": "video",
     "eyebrow": "Vídeo",
     "title": "Scout sincronizado com o vídeo",
-    "content": "Vincule o vídeo da partida ao seu scout: basta ancorar um evento no momento certo e todos os outros se alinham. Durante a reprodução os eventos se iluminam um a um e o placar aparece sobre as imagens; ao selecionar um evento o vídeo vai para aquela jogada.",
+    "content": "Vincule o vídeo da partida ao seu scout: basta ancorar um evento no momento certo e todos os outros se alinham. Durante a reprodução os eventos são destacados em tempo real e o placar aparece sobre as imagens; a seleção de um evento posiciona o vídeo no ponto desejado.",
     "points": [
       "Tempo de cada evento ajustável manualmente, para uma sincronização precisa",
       "As jogadas por trás de uma estatística, uma após a outra, também em várias partidas",
@@ -56,9 +56,9 @@
     "id": "training",
     "eyebrow": "Programação",
     "title": "Planejar a temporada, registrar cada sessão",
-    "content": "Divida a temporada em programa, mesociclos e microciclos semanais e preencha-os com sessões: atividades, objetivos, ginásio e duração. Depois da sessão marque o que foi feito e quem estava presente; o calendário mostra treinos e partidas juntos.",
+    "content": "Divida a temporada em programa, mesociclos e microciclos, organize e estruture cada sessão: atividades, objetivos, ginásio e duração. Ao final da sessão registre o trabalho realizado e as presenças; o calendário reúne treinos e partidas em uma única visão.",
     "points": [
-      "Sessões recorrentes criadas de uma vez, com as sobreposições com outras sessões e partidas sinalizadas",
+      "Planeje sessões recorrentes em bloco: o sistema sinaliza na hora os conflitos com outras sessões ou partidas",
       "Presenças por jogadora e por período, com atrasos, faltas e convidadas",
       "Ficha da sessão em PDF, ginásios com o mapa, programação compartilhada com outros treinadores"
     ],

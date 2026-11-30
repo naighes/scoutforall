@@ -3,7 +3,7 @@
     "id": "scouting",
     "eyebrow": "Scouting",
     "title": "Minimizzazione dell'errore",
-    "content": "Seleziona l'evento, il giocatore e la sua valutazione. La rotazione, la fase di gioco e i giocatori in campo determinano le opzioni disponibili; punteggio e statistiche vengono aggiornati automaticamente.",
+    "content": "Seleziona l'evento, il giocatore e la sua valutazione dell'azione. La rotazione, la fase di gioco e i giocatori in campo determinano le opzioni disponibili; punteggio e statistiche vengono aggiornati automaticamente.",
     "points": [
       "Fasi di side-out e break, rotazioni e libero gestiti automaticamente",
       "Sostituzioni, cambi del libero e del palleggiatore direttamente durante lo scouting",
@@ -30,9 +30,9 @@
     "id": "video",
     "eyebrow": "Video",
     "title": "Lo scout sincronizzato con il video",
-    "content": "Collega il video della partita al suo scout: basta agganciare un evento al momento giusto e tutti gli altri si allineano. Durante la riproduzione gli eventi si illuminano man mano e il punteggio compare sopra le immagini; selezionando un evento il video si sposta a quell'azione.",
+    "content": "Collega il video della partita al suo scout: basta agganciare un evento al momento giusto e tutti gli altri si allineano. Durante la riproduzione gli eventi vengono evidenziati in tempo reale e il punteggio compare sopra le immagini; la selezione di un evento posiziona il video sul punto desiderato.",
     "points": [
-      "Tempo del singolo evento correggibile a mano, per una sincronizzazione precisa",
+      "Tempo del singolo evento regolabile manualmente, per una sincronizzazione precisa",
       "Le azioni dietro una statistica, una dopo l'altra, anche su più partite",
       "Montaggio in MP4 delle azioni scelte, con il punteggio sovrimpresso, da condividere"
     ],
@@ -56,9 +56,9 @@
     "id": "training",
     "eyebrow": "Programmazione",
     "title": "Pianificare la stagione, registrare ogni seduta",
-    "content": "Dividi la stagione in programma, mesocicli e microcicli settimanali, poi riempili di sedute: attività, obiettivi, palestra e durata. Dopo la seduta segna cosa è stato fatto e chi c'era; il calendario mostra allenamenti e partite insieme.",
+    "content": "Dividi la stagione in programma, mesocicli e microcicli, organizza e struttura le singole sedute: attività, obiettivi, palestra e durata. A fine seduta registra lavoro svolto e presenze; il calendario riunisce allenamenti e partite in un'unica vista.",
     "points": [
-      "Sedute ricorrenti create in un colpo solo, con le sovrapposizioni con altre sedute e partite segnalate",
+      "Pianifica sedute ricorrenti in blocco: il sistema segnala subito i conflitti con altre sedute o gare",
       "Presenze per giocatore e per periodo, con ritardi, assenze e ospiti",
       "Scheda della seduta in PDF, palestre con la loro mappa, programmazione condivisa con altri allenatori"
     ],

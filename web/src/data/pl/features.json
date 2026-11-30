@@ -3,7 +3,7 @@
     "id": "scouting",
     "eyebrow": "Scouting",
     "title": "Minimalizacja błędów",
-    "content": "Wybierz zdarzenie, zawodnika i jego ocenę. Ustawienie, faza gry i zawodnicy na boisku wyznaczają dostępne opcje; wynik i statystyki aktualizują się automatycznie.",
+    "content": "Wybierz zdarzenie, zawodnika i jego ocenę akcji. Ustawienie, faza gry i zawodnicy na boisku wyznaczają dostępne opcje; wynik i statystyki aktualizują się automatycznie.",
     "points": [
       "Fazy side-out i break, ustawienia i libero obsługiwane automatycznie",
       "Zmiany zawodników, libero i rozgrywającego bezpośrednio w trakcie scoutingu",
@@ -30,9 +30,9 @@
     "id": "video",
     "eyebrow": "Wideo",
     "title": "Scouting zsynchronizowany z wideo",
-    "content": "Połącz nagranie meczu z jego scoutingiem: wystarczy przypiąć jedno zdarzenie do właściwego momentu, a wszystkie pozostałe same się dopasują. Podczas odtwarzania zdarzenia podświetlają się po kolei, a wynik pojawia się na obrazie; po wybraniu zdarzenia wideo przechodzi do tej akcji.",
+    "content": "Połącz nagranie meczu z jego scoutingiem: wystarczy przypiąć jedno zdarzenie do właściwego momentu, a wszystkie pozostałe same się dopasują. Podczas odtwarzania zdarzenia są wyróżniane w czasie rzeczywistym, a wynik pojawia się na obrazie; wybranie zdarzenia ustawia wideo w żądanym miejscu.",
     "points": [
-      "Czas każdego zdarzenia można poprawić ręcznie, dla dokładnej synchronizacji",
+      "Czas każdego zdarzenia można regulować ręcznie, dla dokładnej synchronizacji",
       "Akcje stojące za statystyką, jedna po drugiej, także z wielu meczów",
       "Montaż MP4 wybranych akcji z nałożonym wynikiem, gotowy do udostępnienia"
     ],
@@ -56,9 +56,9 @@
     "id": "training",
     "eyebrow": "Plan treningów",
     "title": "Planowanie sezonu, zapis każdej sesji",
-    "content": "Podziel sezon na program, mezocykle i tygodniowe mikrocykle, a potem wypełnij je sesjami: ćwiczenia, cele, hala i czas trwania. Po sesji zaznacz, co zostało zrobione i kto był obecny; kalendarz pokazuje treningi i mecze razem.",
+    "content": "Podziel sezon na program, mezocykle i mikrocykle, zorganizuj i ułóż poszczególne sesje: ćwiczenia, cele, hala i czas trwania. Na koniec sesji zapisz wykonaną pracę i obecności; kalendarz łączy treningi i mecze w jednym widoku.",
     "points": [
-      "Sesje cykliczne tworzone za jednym razem, z sygnalizacją nakładania się na inne sesje i mecze",
+      "Planuj sesje cykliczne hurtowo: system od razu sygnalizuje kolizje z innymi sesjami lub meczami",
       "Obecność według zawodniczki i okresu, ze spóźnieniami, nieobecnościami i gośćmi",
       "Karta zajęć w PDF, hale z mapą, plan treningów udostępniany innym trenerom"
     ],
