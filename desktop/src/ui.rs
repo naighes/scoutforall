@@ -1182,6 +1182,34 @@ pub fn confirm_deletion_with<'a, M: Clone + 'a>(
     on_no: M,
     c: Colors,
 ) -> Element<'a, M> {
+    deletion_dialog(s, what, None, others, yes, Some(on_yes), on_no, c)
+}
+
+/// As `confirm_deletion`, for what asks to be written before it goes:
+/// `field` under the warning, the answer off without `on_yes`.
+pub fn confirm_deletion_typed<'a, M: Clone + 'a>(
+    s: &Strings,
+    what: &str,
+    field: Element<'a, M>,
+    yes: &str,
+    on_yes: Option<M>,
+    on_no: M,
+    c: Colors,
+) -> Element<'a, M> {
+    deletion_dialog(s, what, Some(field), vec![], yes, on_yes, on_no, c)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn deletion_dialog<'a, M: Clone + 'a>(
+    s: &Strings,
+    what: &str,
+    field: Option<Element<'a, M>>,
+    others: Vec<(&'static [u8], &str, M)>,
+    yes: &str,
+    on_yes: Option<M>,
+    on_no: M,
+    c: Colors,
+) -> Element<'a, M> {
     let danger = Colors {
         accent: c.danger,
         on_accent: Color::WHITE,
@@ -1203,15 +1231,16 @@ pub fn confirm_deletion_with<'a, M: Clone + 'a>(
             body(s.irreversible.to_string())
                 .font(theme::fonts().bold)
                 .color(c.danger),
-            answers_with(
-                Some((theme::icons::CLOSE, s.cancel, on_no)),
-                others,
-                theme::icons::DELETE,
-                yes,
-                Some(on_yes),
-                danger
-            )
         ]
+        .push(field)
+        .push(answers_with(
+            Some((theme::icons::CLOSE, s.cancel, on_no)),
+            others,
+            theme::icons::DELETE,
+            yes,
+            on_yes,
+            danger,
+        ))
         .spacing(18),
         c,
     );

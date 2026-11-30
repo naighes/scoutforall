@@ -1394,6 +1394,20 @@ impl Form {
         .into()
     }
 
+    /// One field alone, in a dialog that isn't a form.
+    pub fn only<'a, M: Clone + 'a>(
+        &'a self,
+        i: usize,
+        s: &'static Strings,
+        c: Colors,
+        on: impl Fn(Message) -> M + Copy + 'a,
+    ) -> Element<'a, M> {
+        match self.fields.get(i) {
+            Some(f) => self.field(i, f, s, c, on),
+            None => iced::widget::space::vertical().height(0).into(),
+        }
+    }
+
     fn field<'a, M: Clone + 'a>(
         &'a self,
         i: usize,

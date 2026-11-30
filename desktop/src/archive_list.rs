@@ -53,11 +53,20 @@ struct Editor {
     form: Form,
 }
 
-/// The archive to delete, once confirmed.
+/// The archive to delete, once its name is written.
 struct Deletion {
     id: String,
     name: String,
     videos: LocalArchiveVideos,
+    form: Form,
+}
+
+impl Deletion {
+    /// The name written, as names are told apart: whatever the case and
+    /// the spaces around.
+    fn named(&self) -> bool {
+        self.form.text(NAME).trim().to_lowercase() == self.name.trim().to_lowercase()
+    }
 }
 
 /// Neither the default one nor the open one.
@@ -122,7 +131,7 @@ impl ArchiveList {
         self.editor.is_some()
     }
 
-    /// A deletion asked: it waits for the answer, Tab does nothing.
+    /// A deletion asked: it waits for the name, Tab does nothing.
     pub fn confirming(&self) -> bool {
         self.deletion.is_some()
     }
@@ -140,7 +149,9 @@ impl ArchiveList {
     }
 
     pub fn focus_id(&self) -> Option<Id> {
-        self.editor.as_ref().map(|editor| editor.form.focus_id())
+        let editor = self.editor.as_ref().map(|editor| &editor.form);
+        let deletion = self.deletion.as_ref().map(|deletion| &deletion.form);
+        editor.or(deletion).map(Form::focus_id)
     }
 
     fn choose(&mut self, index: usize) -> Outcome {
@@ -176,7 +187,7 @@ impl ArchiveList {
         }
     }
 
-    fn ask_deletion(&mut self, index: usize) {
+    fn ask_deletion(&mut self, s: &Strings, index: usize) {
         let chosen = self
             .listed
             .get(index)
@@ -184,14 +195,24 @@ impl ArchiveList {
         if let Some((id, name)) = chosen {
             self.selected = index;
             match self.core.local_archive_videos(id.clone()) {
-                Ok(videos) => self.deletion = Some(Deletion { id, name, videos }),
+                Ok(videos) => {
+                    let label = ui::fill(s.delete_archive_name, std::slice::from_ref(&name));
+                    let form = Form::new(s.delete_archive, vec![Field::text(&label, "")]);
+                    self.deletion = Some(Deletion {
+                        id,
+                        name,
+                        videos,
+                        form,
+                    });
+                }
                 Err(e) => self.error = Some(e.to_string()),
             }
         }
     }
 
+    /// Only with its name written.
     fn delete(&mut self) {
-        if let Some(deletion) = self.deletion.take() {
+        if let Some(deletion) = self.deletion.take_if(|d| d.named()) {
             self.error = self
                 .core
                 .delete_local_archive(deletion.id)
@@ -238,10 +259,22 @@ impl ArchiveList {
         }
     }
 
+    fn deletion_outcome(&mut self, outcome: form::Outcome) {
+        match outcome {
+            form::Outcome::Cancel => self.deletion = None,
+            form::Outcome::Save => self.delete(),
+            form::Outcome::Stay | form::Outcome::Changed(_) => {}
+        }
+    }
+
     pub fn update(&mut self, s: &Strings, message: Message) -> Outcome {
         // a deletion asked takes only its answer
-        if self.deletion.is_some() {
+        if let Some(deletion) = &mut self.deletion {
             match message {
+                Message::Form(m) => {
+                    let outcome = deletion.form.update(m);
+                    self.deletion_outcome(outcome);
+                }
                 Message::Confirm => self.delete(),
                 Message::Cancel => self.deletion = None,
                 _ => {}
@@ -264,7 +297,7 @@ impl ArchiveList {
                 Outcome::Stay
             }
             (Message::Delete(i), None) => {
-                self.ask_deletion(i);
+                self.ask_deletion(s, i);
                 Outcome::Stay
             }
             (_, _) => Outcome::Stay,
@@ -277,12 +310,9 @@ impl ArchiveList {
             self.form_outcome(outcome);
             return Outcome::Stay;
         }
-        if self.deletion.is_some() {
-            match ck {
-                k if k == key!(enter) => self.delete(),
-                k if k == BACK_KEY => self.deletion = None,
-                _ => {}
-            }
+        if let Some(deletion) = &mut self.deletion {
+            let outcome = deletion.form.key(ck);
+            self.deletion_outcome(outcome);
             return Outcome::Stay;
         }
         let count = self.listed.len();
@@ -295,7 +325,7 @@ impl ArchiveList {
             k if k == key!(enter) => return self.choose(self.selected),
             k if k == key!(n) => self.create(s),
             k if k == key!(e) => self.rename(s, self.selected),
-            k if k == key!(backspace) || k == key!(delete) => self.ask_deletion(self.selected),
+            k if k == key!(backspace) || k == key!(delete) => self.ask_deletion(s, self.selected),
             _ => {}
         }
         Outcome::Stay
@@ -305,10 +335,12 @@ impl ArchiveList {
         if let Some(editor) = &self.editor {
             return editor.form.on_field(s, Form::hints(s));
         }
-        if self.deletion.is_some() {
+        if let Some(deletion) = &self.deletion {
             return [("Enter", s.delete_archive), ("Esc", s.cancel)]
+                .into_iter()
+                .filter(|(key, _)| *key != "Enter" || deletion.named())
                 .map(|(key, what)| (key.to_string(), what.to_string()))
-                .into();
+                .collect();
         }
         let selected = self.listed.get(self.selected);
         let created = selected.is_some_and(|a| a.id.is_some());
@@ -335,12 +367,12 @@ impl ArchiveList {
             return editor.form.view(s, c, Message::Form, None);
         }
         if let Some(deletion) = &self.deletion {
-            return ui::confirm_deletion_with(
+            return ui::confirm_deletion_typed(
                 s,
                 &what_goes(s, deletion),
-                vec![],
+                deletion.form.only(NAME, s, c, Message::Form),
                 s.delete_archive,
-                Message::Confirm,
+                deletion.named().then_some(Message::Confirm),
                 Message::Cancel,
                 c,
             );
@@ -530,6 +562,18 @@ mod tests {
         list.update(s, Message::Delete(1));
         // nothing else while it's asked
         assert_eq!(list.update(s, Message::Choose(0)), Outcome::Stay);
+        assert!(list.focus_id().is_some());
+        // neither Enter nor the button without the name
+        for written in ["", "Beac"] {
+            write(&mut list, written);
+            list.key(s, key!(enter));
+            list.update(s, Message::Confirm);
+            assert!(list.confirming(), "{written}");
+            assert!(list.hints(s).iter().all(|(key, _)| key != "Enter"));
+        }
+        assert!(folder.exists());
+
+        write(&mut list, " beach ");
         list.key(s, key!(enter));
         assert!(!list.confirming());
         assert_eq!(list.error, None);

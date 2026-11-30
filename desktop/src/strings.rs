@@ -388,6 +388,8 @@ pub struct Strings {
     pub archive_in_use: &'static str,
     pub delete_archive: &'static str,
     pub delete_archive_text: &'static str,
+    /// asks to write the name, `{1}`
+    pub delete_archive_name: &'static str,
     /// the videos deleted with an archive, as `programs_of`: how many and,
     /// in {2}, their size
     pub archive_videos_of: [&'static str; 4],
@@ -1168,6 +1170,7 @@ What did you expect instead?
     archive_in_use: "In use",
     delete_archive: "Delete the archive",
     delete_archive_text: "Delete “{1}” and all it holds: teams, matches and scouting. Videos kept in other folders stay.",
+    delete_archive_name: "To confirm, write the name: “{1}”",
     archive_videos_of: [
         "No video in its folder.",
         "Also 1 video in its folder ({2}).",
@@ -1944,6 +1947,7 @@ Cosa ti aspettavi invece?
     archive_in_use: "In uso",
     delete_archive: "Elimina l’archivio",
     delete_archive_text: "Eliminare “{1}” e tutto quello che contiene: squadre, partite e scouting. I video tenuti in altre cartelle restano.",
+    delete_archive_name: "Per confermare, scrivi il nome: “{1}”",
     archive_videos_of: [
         "Nessun video nella sua cartella.",
         "Anche 1 video nella sua cartella ({2}).",
@@ -2725,6 +2729,7 @@ O que você esperava?
     archive_in_use: "Em uso",
     delete_archive: "Excluir o arquivo",
     delete_archive_text: "Excluir “{1}” e tudo o que contém: equipes, jogos e scouting. Os vídeos guardados em outras pastas permanecem.",
+    delete_archive_name: "Para confirmar, escreva o nome: “{1}”",
     archive_videos_of: [
         "Nenhum vídeo na pasta dele.",
         "Também 1 vídeo na pasta dele ({2}).",
@@ -3507,6 +3512,7 @@ Czego się spodziewałeś(-aś)?
     archive_in_use: "W użyciu",
     delete_archive: "Usuń archiwum",
     delete_archive_text: "Usunąć „{1}” z całą zawartością: drużynami, meczami i scoutingiem? Nagrania w innych folderach zostają.",
+    delete_archive_name: "Aby potwierdzić, wpisz nazwę: „{1}”",
     archive_videos_of: [
         "Brak nagrań w jego folderze.",
         "Także 1 nagranie w jego folderze ({2}).",
@@ -4288,6 +4294,7 @@ const JA: Strings = Strings {
     archive_in_use: "使用中",
     delete_archive: "アーカイブを削除",
     delete_archive_text: "「{1}」とその中のすべて（チーム、試合、スカウティング）を削除しますか？ 他のフォルダーに保存した動画は残ります。",
+    delete_archive_name: "確認のため、名前「{1}」を入力してください",
     archive_videos_of: [
         "フォルダー内に動画はありません。",
         "フォルダー内の動画1本（{2}）も削除されます。",
