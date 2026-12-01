@@ -134,7 +134,7 @@ pub async fn delete(
     }
 }
 
-fn trimmed(name: &str) -> Result<String, LocalArchiveError> {
+pub(crate) fn trimmed(name: &str) -> Result<String, LocalArchiveError> {
     match name.trim() {
         "" => Err(LocalArchiveError::EmptyName),
         name => Ok(name.to_string()),
@@ -143,7 +143,11 @@ fn trimmed(name: &str) -> Result<String, LocalArchiveError> {
 
 /// An error when `name` is the one of the default archive or of an archive
 /// other than `own`.
-async fn free(store: &dyn Store, name: &str, own: Option<Uuid>) -> Result<(), LocalArchiveError> {
+pub(crate) async fn free(
+    store: &dyn Store,
+    name: &str,
+    own: Option<Uuid>,
+) -> Result<(), LocalArchiveError> {
     let wanted = name.to_lowercase();
     let same = |other: &str| other.trim().to_lowercase() == wanted;
     let default = LanguageEnum::ALL
@@ -173,6 +177,20 @@ async fn descriptor(store: &dyn Store, id: &Uuid) -> Result<Option<Descriptor>, 
         .await?
         .map(|bytes| serde_json::from_slice(&bytes).map_err(|e| AppError::IO(IOError::from(e))))
         .transpose()
+}
+
+/// The descriptor of an archive being made in `folder`, not yet listed.
+pub(crate) async fn describe(store: &dyn Store, folder: &str, name: &str) -> Result<(), AppError> {
+    let descriptor = Descriptor {
+        name: name.to_string(),
+        ..Descriptor::default()
+    };
+    write_json(
+        store,
+        &layout::child(folder, layout::ARCHIVE_DESCRIPTOR),
+        &descriptor,
+    )
+    .await
 }
 
 async fn write(store: &dyn Store, id: &Uuid, descriptor: Descriptor) -> Result<(), AppError> {

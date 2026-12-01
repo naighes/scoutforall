@@ -1,7 +1,13 @@
 //! The export of a whole archive (TODO/000): all it holds, apart from what
 //! was removed and what is of this device. Importing it makes a new
-//! archive.
-
+//! archive: nothing is merged.
+//!
+//! Importing, the rows are checked as those of the other archives (the
+//! version, the constraints of the schema, every match replayed), then the
+//! database they make is copied in the folder of a new archive, built aside
+//! (`.archives/<id>.part`, not listed) and renamed when whole: an import
+//! that fails, or stops, leaves no archive. What stopped ones left is
+//! removed by the next.
 //!
 //! The format is the one of the other archives (`archive`: a manifest, a
 //! JSON per table, the images apart), with `scope: "archive"` in the
@@ -19,17 +25,21 @@
 //!   settings of the user.
 
 use crate::{
-    db,
-    errors::AppError,
+    db::{self, MIGRATIONS},
+    errors::{AppError, IOError},
+    legacy::migrate::unzip,
+    local_archives::{self, LocalArchive, LocalArchiveError},
+    localization::{Labels, Language},
     providers::sqlite::{
         Database, archive,
         archive::{
-            Contacts, Kind, MANIFEST, Manifest, Row, Scope, WHOLE_FORMAT, cited_by, ids,
-            json_of_ids, pretty, select, without_contacts, zip_files,
+            Contacts, Kind, MANIFEST, Manifest, Row, Scope, WHOLE_FORMAT, cited_by, ids, invalid,
+            json_of_ids, load, pretty, select, staged_replays, without_contacts, zip_files,
         },
         archive_assets, sqlite, training_archive,
     },
     settings::ARCHIVE_KEYS,
+    storage::{Store, StoreEntry, layout, write_json},
     video::{file_name, in_archive, resolved_path},
 };
 use chrono::{DateTime, Utc};
@@ -37,6 +47,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value as Json};
 use std::{
     collections::HashSet,
+    fs,
     path::{Component, Path},
 };
 use uuid::Uuid;
@@ -151,11 +162,7 @@ pub fn export(
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         exported_at: now,
     };
-    let preferences: Map<String, Json> = settings
-        .iter()
-        .filter(|(key, _)| ARCHIVE_KEYS.contains(&key.as_str()))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
+    let preferences = of_the_archive(settings);
     let mut files = vec![
         (MANIFEST.to_string(), pretty(&manifest)?),
         (PREFERENCES.to_string(), pretty(&preferences)?),
@@ -165,6 +172,166 @@ pub fn export(
     }
     files.extend(images);
     zip_files(&files, Deflated)
+}
+
+/// Of `settings` only the preferences of an archive.
+fn of_the_archive(settings: &Map<String, Json>) -> Map<String, Json> {
+    settings
+        .iter()
+        .filter(|(key, _)| ARCHIVE_KEYS.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
+/// A whole archive read and checked, not yet written anywhere.
+pub struct Staged {
+    /// the rows and the images, with the schema of today
+    db: Connection,
+    preferences: Map<String, Json>,
+}
+
+/// The whole archive in the zip `archive`, checked: nothing is written.
+/// Not valid when it's not the export of a whole archive, or a row or a
+/// match of it isn't; newer when this version of the app can't read it.
+pub fn check(archive: &[u8], language: &Language) -> Result<Staged, AppError> {
+    let labels = language.labels();
+    let files = unzip(archive).map_err(|e| invalid(labels, e))?;
+    let file = |name: &str| {
+        files
+            .iter()
+            .find(|(file, _)| file == name)
+            .map(|(_, data)| data)
+    };
+    let manifest: Manifest = file(MANIFEST)
+        .ok_or_else(|| invalid(labels, MANIFEST))
+        .and_then(|data| serde_json::from_slice(data).map_err(|e| invalid(labels, e)))?;
+    let schema = readable(&manifest, labels)?;
+    let preferences: Map<String, Json> = file(PREFERENCES)
+        .ok_or_else(|| invalid(labels, PREFERENCES))
+        .and_then(|data| serde_json::from_slice(data).map_err(|e| invalid(labels, e)))?;
+    let mut staging = db::open_in_memory_with(MIGRATIONS.get(..schema).unwrap_or(MIGRATIONS))?;
+    let tables = TABLES.iter().chain(training_archive::OWN.iter());
+    load(&staging, tables.map(|(table, _)| *table), &files, labels)?;
+    db::migrate(&mut staging, MIGRATIONS)?;
+    archive_assets::stage(&staging, &files, labels)?;
+    replays(&mut staging, language)?;
+    Ok(Staged {
+        db: staging,
+        preferences: of_the_archive(&preferences),
+    })
+}
+
+/// The version of the schema of the rows, when this app reads them.
+fn readable(manifest: &Manifest, labels: &Labels) -> Result<usize, AppError> {
+    let known = db::schema_version();
+    let newer = |found: i64| AppError::IO(IOError::DatabaseNewer { found, known });
+    match (manifest.format, manifest.schema, manifest.scope) {
+        (format, _, _) if format > WHOLE_FORMAT => Err(newer(i64::from(format))),
+        (_, schema, _) if schema > known => Err(newer(schema)),
+        (WHOLE_FORMAT, schema, Some(Scope::Archive)) if schema >= 1 => {
+            usize::try_from(schema).map_err(|e| invalid(labels, e))
+        }
+        (format, schema, _) => Err(invalid(labels, format!("format {format}, schema {schema}"))),
+    }
+}
+
+/// Every match reads and replays with this version.
+fn replays(staging: &mut Connection, language: &Language) -> Result<(), AppError> {
+    let tx = staging.transaction().map_err(sqlite)?;
+    select(
+        &tx,
+        "SELECT * FROM matches WHERE deleted = 0 ORDER BY id",
+        &[],
+    )?
+    .iter()
+    .try_for_each(|m| staged_replays(&tx, m, language))
+}
+
+/// A new archive named `name` (as `local_archives::create`) with what the
+/// zip `archive` holds, in the data folder `data_dir` of `store`: see the
+/// module. The video files aren't in it.
+pub async fn import(
+    store: &dyn Store,
+    data_dir: &Path,
+    archive: &[u8],
+    name: &str,
+    language: &Language,
+) -> Result<LocalArchive, LocalArchiveError> {
+    let name = local_archives::trimmed(name)?;
+    local_archives::free(store, &name, None).await?;
+    let staged = check(archive, language)?;
+    remove_stopped(store).await?;
+    let id = Uuid::new_v4();
+    let folder = layout::archive_folder(&id);
+    let part = format!("{folder}{}", layout::ARCHIVE_PART_SUFFIX);
+    let built = async {
+        build(store, data_dir, &part, &staged, &name).await?;
+        fs::rename(data_dir.join(&part), data_dir.join(&folder))
+            .map_err(|e| AppError::IO(IOError::from(e)))
+    }
+    .await;
+    match built {
+        Ok(()) => Ok(LocalArchive {
+            id,
+            name: Some(name),
+        }),
+        Err(e) => {
+            // what's left, if it can't be removed now, the next import does
+            let _ = store.remove_folder(&part).await;
+            Err(e.into())
+        }
+    }
+}
+
+/// The files of an archive with what `staged` holds, in `folder`.
+async fn build(
+    store: &dyn Store,
+    data_dir: &Path,
+    folder: &str,
+    staged: &Staged,
+    name: &str,
+) -> Result<(), AppError> {
+    local_archives::describe(store, folder, name).await?;
+    if !staged.preferences.is_empty() {
+        let config = layout::child(folder, layout::CONFIG);
+        write_json(store, &config, &staged.preferences).await?;
+    }
+    let database = data_dir.join(folder).join(layout::DATABASE);
+    let path = database
+        .to_str()
+        .ok_or_else(|| AppError::IO(IOError::Msg(format!("path not valid: {database:?}"))))?;
+    // the whole database at once, with its schema and its version
+    staged
+        .db
+        .execute("VACUUM INTO ?1", [path])
+        .map_err(sqlite)?;
+    // on the disk before the archive is listed: it doesn't see to it
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&database)
+        .and_then(|file| file.sync_all())
+        .map_err(|e| AppError::IO(IOError::from(e)))?;
+    // opened as the app will: what can't be fails now
+    db::open(&database).map(drop)
+}
+
+/// Removes what the imports stopped halfway left.
+async fn remove_stopped(store: &dyn Store) -> Result<(), AppError> {
+    let stopped = store
+        .list(layout::ARCHIVES)
+        .await?
+        .into_iter()
+        .filter_map(|entry| match entry {
+            StoreEntry::Folder(name) => name
+                .strip_suffix(layout::ARCHIVE_PART_SUFFIX)
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .map(|_| layout::child(layout::ARCHIVES, &name)),
+            StoreEntry::Blob(_) => None,
+        });
+    for folder in stopped {
+        store.remove_folder(&folder).await?;
+    }
+    Ok(())
 }
 
 /// The rows exported, by table: see the module.

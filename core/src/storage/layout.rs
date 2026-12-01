@@ -62,8 +62,15 @@ pub fn archive_folder(archive_id: &Uuid) -> String {
     format!("{ARCHIVES}/{archive_id}")
 }
 
+/// The name of the descriptor, in the folder of its archive.
+pub const ARCHIVE_DESCRIPTOR: &str = "archive.json";
+
+/// How the folder of an archive being imported ends: not an id, so not
+/// listed.
+pub const ARCHIVE_PART_SUFFIX: &str = ".part";
+
 pub fn archive_descriptor(archive_id: &Uuid) -> String {
-    format!("{}/archive.json", archive_folder(archive_id))
+    format!("{}/{ARCHIVE_DESCRIPTOR}", archive_folder(archive_id))
 }
 
 pub fn team_folder(team_id: &Uuid) -> String {

@@ -5,14 +5,16 @@ mod tests {
     use crate::{
         errors::{AppError, IOError},
         legacy::migrate::unzip,
+        local_archives::{self, LocalArchiveError},
         localization::Language,
         providers::sqlite::{
             Database,
-            archive::{self, Contacts, Kind, MANIFEST, Scope, WHOLE_FORMAT, manifest},
+            archive::{self, Contacts, Kind, MANIFEST, Scope, WHOLE_FORMAT, manifest, zip_files},
             archive_assets,
-            whole_archive::{Contents, PREFERENCES, contents, export},
+            whole_archive::{Contents, PREFERENCES, check, contents, export, import},
         },
         shapes::enums::LanguageEnum,
+        storage::{fs::FsStore, layout},
         tests::clock::now,
     };
     use chrono::{DateTime, Utc};
@@ -20,6 +22,7 @@ mod tests {
     use serde_json::{Map, Value as Json, json};
     use std::{collections::BTreeMap, path::Path};
     use uuid::Uuid;
+    use zip::CompressionMethod::Stored;
 
     fn id(n: u8) -> String {
         format!("00000000-0000-0000-0000-0000000000{n:02}")
@@ -360,5 +363,161 @@ mod tests {
             archive::import(&here, &archive, &Language::new(LanguageEnum::En)),
             Err(AppError::IO(IOError::DatabaseNewer { .. }))
         ));
+    }
+
+    fn english() -> Language {
+        Language::new(LanguageEnum::En)
+    }
+
+    /// The export of `archive()`, whose matches replay (no set yet).
+    fn exportable(settings: Json) -> Vec<u8> {
+        export(
+            &archive(),
+            Path::new("/data"),
+            settings.as_object().unwrap(),
+            Contacts::Left,
+            now(),
+        )
+        .unwrap()
+    }
+
+    /// The archive with a file changed.
+    fn changed(archive: &[u8], name: &str, data: Vec<u8>) -> Vec<u8> {
+        let mut files = files(archive);
+        files.insert(name.to_string(), data);
+        let files: Vec<(String, Vec<u8>)> = files.into_iter().collect();
+        zip_files(&files, Stored).unwrap()
+    }
+
+    /// The names in `.archives` of the data folder.
+    fn folders(data: &Path) -> Vec<String> {
+        std::fs::read_dir(data.join(layout::ARCHIVES)).map_or_else(
+            |_| vec![],
+            |entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn importing_makes_a_new_archive_with_what_the_file_holds() {
+        let data = tempfile::tempdir().unwrap();
+        let store = FsStore::new(data.path());
+        let archive = exportable(json!({"country": "IT"}));
+        let made = import(&store, data.path(), &archive, " Season ", &english())
+            .await
+            .unwrap();
+        assert_eq!(made.name.as_deref(), Some("Season"));
+        assert_eq!(
+            local_archives::list(&store).await.unwrap(),
+            std::slice::from_ref(&made)
+        );
+        let folder = data.path().join(layout::archive_folder(&made.id));
+        let db = Database::new(crate::db::open(&folder.join(layout::DATABASE)).unwrap());
+        // what's inside the archive is now of its folder
+        assert_eq!(
+            contents(&db, &folder).unwrap(),
+            Contents {
+                videos_inside: 3,
+                ..contents_of_the_example()
+            }
+        );
+        let config = std::fs::read(folder.join(layout::CONFIG)).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Json>(&config).unwrap(),
+            json!({"country": "IT"})
+        );
+        assert_eq!(folders(data.path()), [made.id.to_string()]);
+    }
+
+    fn contents_of_the_example() -> Contents {
+        contents(&archive(), Path::new("/data")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_the_preferences_of_an_archive_are_taken_from_the_file() {
+        let data = tempfile::tempdir().unwrap();
+        let store = FsStore::new(data.path());
+        let preferences = serde_json::to_vec(&json!({"terms_version": 9})).unwrap();
+        let archive = changed(&exportable(json!({})), PREFERENCES, preferences);
+        let made = import(&store, data.path(), &archive, "A", &english())
+            .await
+            .unwrap();
+        let folder = data.path().join(layout::archive_folder(&made.id));
+        assert!(!folder.join(layout::CONFIG).exists());
+    }
+
+    #[tokio::test]
+    async fn a_name_taken_or_empty_imports_nothing() {
+        let data = tempfile::tempdir().unwrap();
+        let store = FsStore::new(data.path());
+        let archive = exportable(json!({}));
+        local_archives::create(&store, "Season").await.unwrap();
+        let taken = import(&store, data.path(), &archive, "season", &english()).await;
+        assert!(matches!(taken, Err(LocalArchiveError::NameTaken)));
+        let empty = import(&store, data.path(), &archive, "  ", &english()).await;
+        assert!(matches!(empty, Err(LocalArchiveError::EmptyName)));
+        assert_eq!(folders(data.path()).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_imported_leaves_nothing() {
+        let data = tempfile::tempdir().unwrap();
+        let store = FsStore::new(data.path());
+        let good = exportable(json!({}));
+        let mut newer: Json = serde_json::from_slice(&files(&good)[MANIFEST]).unwrap();
+        newer["format"] = json!(WHOLE_FORMAT + 1);
+        let newer = changed(&good, MANIFEST, serde_json::to_vec(&newer).unwrap());
+        // a match against a team that isn't there
+        let broken = changed(&good, "teams.json", b"[]".to_vec());
+        let team = archive::export(
+            &archive(),
+            archive::Subject::Team(Uuid::parse_str(&id(1)).unwrap()),
+            now(),
+        )
+        .unwrap();
+        for bad in [broken, team, b"not a zip".to_vec()] {
+            assert!(check(&bad, &english()).is_err());
+            assert!(
+                import(&store, data.path(), &bad, "A", &english())
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(matches!(
+            check(&newer, &english()),
+            Err(AppError::IO(IOError::DatabaseNewer { .. }))
+        ));
+        assert!(folders(data.path()).is_empty());
+    }
+
+    #[test]
+    fn a_match_that_does_not_replay_refuses_the_whole_file() {
+        // a set with events and no lineup
+        let archive = exported(&filmed(), Contacts::Left);
+        let refused = check(&archive, &english()).map(drop);
+        assert!(refused.is_err());
+    }
+
+    #[tokio::test]
+    async fn what_a_stopped_import_left_is_removed_by_the_next() {
+        let data = tempfile::tempdir().unwrap();
+        let store = FsStore::new(data.path());
+        let stopped = data
+            .path()
+            .join(layout::ARCHIVES)
+            .join(format!("{}.part", id(1)));
+        std::fs::create_dir_all(&stopped).unwrap();
+        std::fs::write(stopped.join(layout::DATABASE), "half").unwrap();
+        let other = data.path().join(layout::ARCHIVES).join("of others.part");
+        std::fs::create_dir_all(&other).unwrap();
+        assert!(local_archives::list(&store).await.unwrap().is_empty());
+        import(&store, data.path(), &exportable(json!({})), "A", &english())
+            .await
+            .unwrap();
+        assert!(!stopped.exists());
+        assert!(other.exists());
     }
 }

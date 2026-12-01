@@ -746,7 +746,8 @@ fn staged(archive: &[u8], labels: &Labels) -> Result<(Manifest, Connection), App
         (format, schema) => Err(invalid(labels, format!("format {format}, schema {schema}"))),
     }?;
     let mut staging = db::open_in_memory_with(MIGRATIONS.get(..schema).unwrap_or(MIGRATIONS))?;
-    load(&staging, &files, labels)?;
+    let tables = TABLES.iter().chain(training_archive::OWN.iter());
+    load(&staging, tables.map(|(table, _)| *table), &files, labels)?;
     db::migrate(&mut staging, MIGRATIONS)?;
     archive_assets::stage(&staging, &files, labels)?;
     Ok((manifest, staging))
@@ -868,7 +869,11 @@ pub(crate) fn copy_team(
 
 /// The match of the archive read and replayed with its rows: a value
 /// this version doesn't know makes the archive not valid.
-fn staged_replays(staged: &Transaction, m: &Row, language: &Language) -> Result<(), AppError> {
+pub(crate) fn staged_replays(
+    staged: &Transaction,
+    m: &Row,
+    language: &Language,
+) -> Result<(), AppError> {
     let labels = language.labels();
     let (id, team) = (
         text(m, "id").unwrap_or_default(),
@@ -884,30 +889,28 @@ fn staged_replays(staged: &Transaction, m: &Row, language: &Language) -> Result<
 
 /// The rows of the archive in the database of its schema: its constraints
 /// check them.
-fn load(
+pub(crate) fn load<'a>(
     staging: &Connection,
+    mut tables: impl Iterator<Item = &'a str>,
     files: &[(String, Vec<u8>)],
     labels: &Labels,
 ) -> Result<(), AppError> {
-    TABLES
-        .iter()
-        .chain(training_archive::OWN.iter())
-        .try_for_each(|(table, _)| {
-            let name = format!("{table}.json");
-            let rows: Vec<Row> = match files.iter().find(|(file, _)| *file == name) {
-                Some((_, data)) => serde_json::from_slice(data).map_err(|e| invalid(labels, e)),
-                None => Ok(vec![]),
-            }?;
-            let known = columns(staging, table)?;
-            // the images are only those of their index (`archive_assets`):
-            // v1.3.0 left pointers, to none, in the rows of the training
-            rows.into_iter()
-                .try_for_each(|mut row| {
-                    archive_assets::strip(&mut row);
-                    insert(staging, table, &known, &row)
-                })
-                .map_err(|e| invalid(labels, e))
-        })
+    tables.try_for_each(|table| {
+        let name = format!("{table}.json");
+        let rows: Vec<Row> = match files.iter().find(|(file, _)| *file == name) {
+            Some((_, data)) => serde_json::from_slice(data).map_err(|e| invalid(labels, e)),
+            None => Ok(vec![]),
+        }?;
+        let known = columns(staging, table)?;
+        // the images are only those of their index (`archive_assets`):
+        // v1.3.0 left pointers, to none, in the rows of the training
+        rows.into_iter()
+            .try_for_each(|mut row| {
+                archive_assets::strip(&mut row);
+                insert(staging, table, &known, &row)
+            })
+            .map_err(|e| invalid(labels, e))
+    })
 }
 
 /// The values of the key of a row of the table.
