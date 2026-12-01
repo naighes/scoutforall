@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -60,8 +63,8 @@ private sealed interface LocalArchivesState {
 private const val NEW = ""
 
 /** The archives, as on the desktop: a touch opens one, and the app starts
- * again on it; new ones, their names and their deletion, confirmed by
- * writing the name. The default one keeps its name and is never deleted,
+ * again on it; new ones, new or imported from a file, their names and their
+ * deletion, confirmed by writing the name. The default one keeps its name and is never deleted,
  * nor is the open one, which is exported whole and whose videos are
  * collected into it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,6 +89,24 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
     CollectDialog(collect)
     val export = viewModel<ExportArchiveModel>()
     ExportArchiveDialog(export)
+    val import = viewModel<ImportArchiveModel>()
+    val list = rememberLazyListState()
+    // the one imported shown, not opened
+    val imported = (state as? LocalArchivesState.Loaded)?.archives?.indexOfFirst { it.id == import.imported } ?: -1
+    LaunchedEffect(import.imported, imported) {
+        if (import.imported != null && imported >= 0) {
+            list.animateScrollToItem(imported)
+            import.shown()
+        }
+    }
+    LaunchedEffect(import.count) { if (import.count > 0) changes++ }
+    val chooseFile = rememberArchiveChoice(import)
+    // the terms take the whole screen
+    if (import.state is ImportWhole.Terms) {
+        ImportArchiveTerms(import)
+        return
+    }
+    ImportArchiveDialog(import)
     val open = { archive: LocalArchiveEntry ->
         scope.launch {
             try {
@@ -104,6 +125,11 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = { Text(stringResource(R.string.local_archives), Modifier.title()) },
                 navigationIcon = { BackButton(onBack) },
+                actions = {
+                    IconButton(onClick = chooseFile) {
+                        Icon(painterResource(R.drawable.ic_import), contentDescription = stringResource(R.string.import_local_archive))
+                    }
+                },
             )
         },
         floatingActionButton = {
@@ -118,7 +144,7 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
             is LocalArchivesState.Failed -> LoadFailed(s.message, modifier)
             is LocalArchivesState.Loaded -> {
                 // the last one scrolls above the button
-                LazyColumn(modifier, contentPadding = PaddingValues(bottom = 88.dp)) {
+                LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 88.dp)) {
                     items(s.archives, key = { it.id.orEmpty() }) { archive ->
                         ArchiveRow(
                             archive,

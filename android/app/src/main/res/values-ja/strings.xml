@@ -274,6 +274,8 @@
         <item quantity="other">アーカイブにコピーした動画が%1$d本あります。エクスポートするファイルには含まれず、アプリの外に取り出すこともできません。</item>
     </plurals>
     <string name="export_in_progress">アーカイブをエクスポートしています…</string>
+    <string name="import_local_archive">アーカイブをインポート</string>
+    <string name="import_local_archive_progress">アーカイブをインポートしています…</string>
     <string name="collect_videos">動画を集める</string>
     <string name="collect_ask">アーカイブにコピーするのは%1$s（%2$sで使用）、合計%3$sです（空き容量%4$s）。</string>
     <string name="collect_yes">コピー</string>

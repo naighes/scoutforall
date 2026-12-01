@@ -3,6 +3,7 @@ package io.github.naighes.scout4all
 import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -57,10 +59,17 @@ class TermsViewModel(application: Application) : AndroidViewModel(application) {
 }
 
 /** The terms of use: at the first start (and when they change) with a
- * button to go on, from the settings with the arrow back. */
+ * button to go on, from the settings with the arrow back. Shown again
+ * importing an archive, with the button and `onCancel`, and without the
+ * choice of the statistics: it stays as it is. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TermsScreen(onAccept: (suspend () -> Unit)?, onBack: () -> Unit) {
+fun TermsScreen(
+    onAccept: (suspend () -> Unit)?,
+    onBack: () -> Unit,
+    onCancel: (() -> Unit)? = null,
+    statistics: Boolean = true,
+) {
     val app = LocalContext.current.applicationContext as Scout4AllApplication
     val terms by produceState<Terms?>(null) { value = app.core { it.terms() } }
     val scope = rememberCoroutineScope()
@@ -73,16 +82,22 @@ fun TermsScreen(onAccept: (suspend () -> Unit)?, onBack: () -> Unit) {
         },
         bottomBar = {
             if (onAccept != null) {
-                Button(
-                    onClick = { scope.launch { onAccept() } },
-                    enabled = terms != null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(16.dp)
-                        .heightIn(min = 48.dp),
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(stringResource(R.string.accept_terms))
+                    onCancel?.let {
+                        OutlinedButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                    Button(
+                        onClick = { scope.launch { onAccept() } },
+                        enabled = terms != null,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.accept_terms))
+                    }
                 }
             }
         },
@@ -99,7 +114,7 @@ fun TermsScreen(onAccept: (suspend () -> Unit)?, onBack: () -> Unit) {
                 }
                 // "unless you turn it off below": a row of the settings,
                 // with their margins
-                StatisticsSwitch()
+                if (statistics) StatisticsSwitch()
             }
         }
     }

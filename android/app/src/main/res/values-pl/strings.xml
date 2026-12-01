@@ -283,6 +283,8 @@
         <item quantity="other">%1$d nagrania to kopie w archiwum: nie ma ich w eksportowanym pliku i nie można ich wynieść poza aplikację.</item>
     </plurals>
     <string name="export_in_progress">Trwa eksport archiwum…</string>
+    <string name="import_local_archive">Importuj archiwum</string>
+    <string name="import_local_archive_progress">Trwa import archiwum…</string>
     <string name="collect_videos">Zbierz nagrania</string>
     <string name="collect_ask">Do skopiowania do archiwum: %1$s (%2$s), razem %3$s (wolne: %4$s).</string>
     <string name="collect_yes">Kopiuj</string>

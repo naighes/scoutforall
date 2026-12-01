@@ -381,7 +381,7 @@ private fun TeamLine(team: io.github.naighes.scout4all.core.TeamChoice, modifier
     }
 
 /** The content of the file and its name, when the app that has it says. */
-private suspend fun Context.read(uri: Uri): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {
+suspend fun Context.read(uri: Uri): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {
     val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
         ?: throw IOException(getString(R.string.file_not_read))
     val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {

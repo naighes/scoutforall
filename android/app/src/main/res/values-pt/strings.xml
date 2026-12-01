@@ -277,6 +277,8 @@
         <item quantity="other">%1$d vídeos são cópias no arquivo: eles não estão no arquivo exportado e não podem ser levados para fora do app.</item>
     </plurals>
     <string name="export_in_progress">Exportação do arquivo em andamento…</string>
+    <string name="import_local_archive">Importar um arquivo</string>
+    <string name="import_local_archive_progress">Importação do arquivo em andamento…</string>
     <string name="collect_videos">Reunir os vídeos</string>
     <string name="collect_ask">A copiar para o arquivo: %1$s, de %2$s, %3$s no total (%4$s livres).</string>
     <string name="collect_yes">Copiar</string>
