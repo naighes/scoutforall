@@ -275,6 +275,7 @@
     <string name="export_also">Także rozgrywki, hale, plan treningów, logo, zdjęcia, preferencje archiwum i odnośniki do nagrań (pliki nagrań: %1$d).</string>
     <string name="export_leaves">Poza plikiem</string>
     <string name="export_left_out">Pliki nagrań, usunięte elementy, zaakceptowane warunki, wybór dotyczący statystyk i ustawienia aplikacji.</string>
+    <string name="export_left_out_without_statistics">Pliki nagrań, usunięte elementy, zaakceptowane warunki i ustawienia aplikacji.</string>
     <string name="export_without_contacts">Kontaktów (e-mail, telefon, miejsce urodzenia) nie będzie w pliku.</string>
     <plurals name="export_videos_inside">
         <item quantity="one">%1$d nagranie to kopia w archiwum: nie ma go w eksportowanym pliku i nie można go wynieść poza aplikację.</item>

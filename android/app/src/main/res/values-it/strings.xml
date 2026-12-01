@@ -271,6 +271,7 @@
     <string name="export_also">Anche competizioni, palestre, programmazione degli allenamenti, loghi, foto, preferenze dell\'archivio e collegamenti ai video (file video: %1$d).</string>
     <string name="export_leaves">Restano fuori</string>
     <string name="export_left_out">I file dei video, le cose eliminate, i termini accettati, la scelta sulle statistiche e le impostazioni dell\'app.</string>
+    <string name="export_left_out_without_statistics">I file dei video, le cose eliminate, i termini accettati e le impostazioni dell\'app.</string>
     <string name="export_without_contacts">I contatti (email, telefono, luogo di nascita) non saranno nel file.</string>
     <plurals name="export_videos_inside">
         <item quantity="one">%1$d video è una copia nell\'archivio: non è nel file esportato e non si può portare fuori dall\'app.</item>

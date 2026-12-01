@@ -41,7 +41,12 @@ import kotlinx.coroutines.launch
 /** Where the export of the whole open archive is. */
 sealed interface ExportWhole {
     /** to confirm */
-    data class Asked(val held: LocalArchiveContents, val contacts: Boolean) : ExportWhole
+    data class Asked(
+        val held: LocalArchiveContents,
+        val contacts: Boolean,
+        /** whether there's a choice about the statistics, to say it stays out */
+        val statistics: Boolean,
+    ) : ExportWhole
 
     data object Making : ExportWhole
 
@@ -66,7 +71,9 @@ class ExportArchiveModel : ViewModel() {
         asking = true
         viewModelScope.launch {
             try {
-                state = app.core { ExportWhole.Asked(it.localArchiveContents(), it.archiveContacts()) }
+                state = app.core {
+                    ExportWhole.Asked(it.localArchiveContents(), it.archiveContacts(), it.offersStatisticsUpload())
+                }
             } catch (e: MobileException) {
                 error = e.reason
             } finally {
@@ -196,7 +203,11 @@ private fun AskedDialog(
             Text(counts.joinToString(" · "))
             Text(stringResource(R.string.export_also, held.videos.toInt()))
             Heading(R.string.export_leaves)
-            Text(stringResource(R.string.export_left_out))
+            Text(
+                stringResource(
+                    if (asked.statistics) R.string.export_left_out else R.string.export_left_out_without_statistics,
+                ),
+            )
             val inside = held.videosInside.toInt()
             if (inside > 0) {
                 Banner(Level.WARNING, pluralStringResource(R.plurals.export_videos_inside, inside, inside))

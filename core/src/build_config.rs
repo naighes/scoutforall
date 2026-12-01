@@ -46,27 +46,37 @@ pub const CONTACTS: Contacts<'static> = Contacts {
     controller: DATA_CONTROLLER,
 };
 
-/// The terms of use, a paragraph each.
-pub fn terms(labels: &Labels, contacts: Contacts) -> Vec<String> {
+/// The terms of use, a paragraph each. Without `statistics`, in an app with
+/// no server for them, nothing about sending them, about who answers for
+/// what is sent, nor about the notice of the data.
+pub fn terms(labels: &Labels, contacts: Contacts, statistics: bool) -> Vec<String> {
     let sentence = |text: &str, place: &str, value: &str| match value {
         "" => String::new(),
         value => text.replace(place, value),
     };
-    let controller = sentence(labels.terms_controller, "{controller}", contacts.controller);
+    let upload = statistics.then(|| {
+        let controller = sentence(labels.terms_controller, "{controller}", contacts.controller);
+        labels
+            .terms_upload
+            .replace("{controller_sentence}", &controller)
+    });
+    let texts = match statistics {
+        true => labels.terms_full,
+        false => labels.terms_full_license,
+    };
     let full = [
-        sentence(labels.terms_full, "{repository}", contacts.repository),
+        sentence(texts, "{repository}", contacts.repository),
         sentence(labels.terms_contact, "{email}", contacts.email),
     ]
     .concat();
     [
-        labels.terms_free.to_string(),
-        labels.terms_license.to_string(),
-        labels
-            .terms_upload
-            .replace("{controller_sentence}", &controller),
-        full.trim_end().to_string(),
+        Some(labels.terms_free.to_string()),
+        Some(labels.terms_license.to_string()),
+        upload,
+        Some(full.trim_end().to_string()),
     ]
     .into_iter()
+    .flatten()
     .filter(|paragraph| !paragraph.is_empty())
     .collect()
 }
@@ -107,7 +117,7 @@ mod tests {
             controller: "Someone",
         };
         for language in LanguageEnum::ALL {
-            let paragraphs = terms(labels(language), contacts);
+            let paragraphs = terms(labels(language), contacts, true);
             assert_eq!(paragraphs.len(), 4, "{language}");
             assert!(paragraphs.iter().all(|p| !p.contains('{')), "{language}");
             assert!(paragraphs[2].contains(contacts.controller), "{language}");
@@ -125,7 +135,7 @@ mod tests {
         };
         for language in LanguageEnum::ALL {
             let l = labels(language);
-            let paragraphs = terms(l, nothing);
+            let paragraphs = terms(l, nothing, true);
             assert_eq!(paragraphs.len(), 3, "{language}");
             assert!(paragraphs.iter().all(|p| !p.contains('{')), "{language}");
             assert_eq!(
@@ -133,6 +143,26 @@ mod tests {
                 l.terms_upload.replace("{controller_sentence}", ""),
                 "{language}"
             );
+        }
+    }
+
+    #[test]
+    fn without_a_server_the_terms_tell_nothing_about_the_statistics() {
+        let contacts = Contacts {
+            repository: "https://example.org/scout",
+            email: "help@example.org",
+            controller: "Someone",
+        };
+        for language in LanguageEnum::ALL {
+            let l = labels(language);
+            let paragraphs = terms(l, contacts, false);
+            assert_eq!(paragraphs.len(), 3, "{language}");
+            assert_eq!(paragraphs[..2], [l.terms_free, l.terms_license]);
+            assert!(paragraphs[2].contains(contacts.repository), "{language}");
+            assert!(paragraphs[2].contains(contacts.email), "{language}");
+            let told = paragraphs.concat();
+            assert!(!told.contains(contacts.controller), "{language}");
+            assert!(!told.contains("DATA-PRIVACY"), "{language}");
         }
     }
 }

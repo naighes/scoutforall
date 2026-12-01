@@ -97,8 +97,9 @@ The services of a server are all optional: the app shows only what its
 provider offers
 ([`core/src/server_addons.rs`](../core/src/server_addons.rs)).
 
-- **No server** (`ANALYTICS_UPLOAD_URL` unset): nothing leaves the device and
-  there is no choice about the statistics.
+- **No server** (`ANALYTICS_UPLOAD_URL` unset): nothing leaves the device,
+  there is no choice about the statistics and the terms of use say nothing
+  about sending them (nor name the data controller or DATA-PRIVACY).
 - **A server with the same protocol**: set `ANALYTICS_UPLOAD_URL`.
 - **A protocol of your own**: implement `ServerAddonsProvider` and return it
   from `built_in()`.
@@ -122,10 +123,10 @@ accumulated**.
 
 ## What the variables don't change
 
-- **Texts**: the terms of use (`core/src/localization.rs`) describe our
-  upload, also in a build without a server, and
-  [DATA-PRIVACY](../DATA-PRIVACY) is our notice, with our name. If you are the
-  data controller, rewrite both for what your build and your server do.
+- **Texts**: with a server, the terms of use (`core/src/localization.rs`)
+  describe our upload, and [DATA-PRIVACY](../DATA-PRIVACY) is our notice, with
+  our name. If you are the data controller, rewrite both for what your build
+  and your server do.
 - **Name, icons and artwork**: still scout4all, including the name of the
   program and of the release assets, which the self update relies on.
 - **Data folder**: the desktop app keeps its data in `~/.scout4all` (or

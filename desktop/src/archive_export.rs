@@ -43,6 +43,8 @@ pub enum ArchiveExport {
     Asked {
         held: LocalArchiveContents,
         contacts: bool,
+        /// whether there's a choice about the statistics, to say it stays out
+        statistics: bool,
     },
     Making {
         made: Receiver<Made>,
@@ -58,6 +60,7 @@ impl ArchiveExport {
         Ok(ArchiveExport::Asked {
             held,
             contacts: core.archive_contacts(),
+            statistics: core.offers_statistics_upload(),
         })
     }
 
@@ -138,7 +141,12 @@ impl ArchiveExport {
     /// What goes in the file and what stays out, in words; nothing once
     /// it's being made.
     pub fn said(&self, s: &Strings) -> Vec<String> {
-        let ArchiveExport::Asked { held, contacts } = self else {
+        let ArchiveExport::Asked {
+            held,
+            contacts,
+            statistics,
+        } = self
+        else {
             return vec![];
         };
         let counts = [
@@ -151,7 +159,11 @@ impl ArchiveExport {
         .join(" · ");
         let also = ui::fill(s.export_also, &[held.videos.to_string()]);
         let without = (!contacts).then(|| s.export_without_contacts.to_string());
-        [counts, also, s.export_left_out.to_string()]
+        let left_out = match statistics {
+            true => s.export_left_out,
+            false => s.export_left_out_without_statistics,
+        };
+        [counts, also, left_out.to_string()]
             .into_iter()
             .chain(without)
             .collect()
@@ -159,7 +171,7 @@ impl ArchiveExport {
 
     pub fn view<'a>(&'a self, s: &'static Strings, c: Colors) -> Element<'a, Answer> {
         let content: Column<'a, Answer> = match self {
-            ArchiveExport::Asked { held, contacts } => {
+            ArchiveExport::Asked { held, contacts, .. } => {
                 let mut said = self.said(s).into_iter();
                 let line = |words: String| text(words).size(SIZE_BODY);
                 let goes = column![ui::section(s.export_holds, c)]

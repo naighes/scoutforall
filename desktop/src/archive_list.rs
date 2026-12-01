@@ -967,6 +967,20 @@ mod tests {
         list.busy(strings(LanguageEnum::It)).is_some()
     }
 
+    #[test]
+    fn without_a_server_the_export_names_no_choice_about_the_statistics() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = list(&dir);
+
+        list.key(s, key!(x));
+
+        let told = list.export.as_ref().map(|e| e.said(s)).unwrap();
+        let said = |what: &str| told.iter().any(|l| l.as_str() == what);
+        assert!(said(s.export_left_out_without_statistics), "{told:?}");
+        assert!(!said(s.export_left_out), "{told:?}");
+    }
+
     /// What goes in the file told first, the contacts as chosen; made, not
     /// left behind, then given to share or save.
     #[test]
@@ -979,6 +993,10 @@ mod tests {
         assert!(list.confirming() && !collecting(&list));
         let told = list.export.as_ref().map(|e| e.said(s)).unwrap();
         assert!(told.iter().any(|l| l.contains("Partite: 1")), "{told:?}");
+        assert!(
+            told.iter().any(|l| l.as_str() == s.export_left_out),
+            "{told:?}"
+        );
         assert!(
             told.iter().any(|l| l.as_str() == s.export_without_contacts),
             "{told:?}"

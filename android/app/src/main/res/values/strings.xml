@@ -272,6 +272,7 @@
     <string name="export_also">Also competitions, gyms, the training schedule, logos, photos, the preferences of the archive and the links to the videos (video files: %1$d).</string>
     <string name="export_leaves">Left out</string>
     <string name="export_left_out">The video files, what was deleted, the accepted terms, the choice about statistics and the settings of the app.</string>
+    <string name="export_left_out_without_statistics">The video files, what was deleted, the accepted terms and the settings of the app.</string>
     <string name="export_without_contacts">The contacts (email, phone, birth place) will not be in the file.</string>
     <plurals name="export_videos_inside">
         <item quantity="one">%1$d video is a copy in the archive: it is not in the exported file, and it cannot be taken out of the app.</item>

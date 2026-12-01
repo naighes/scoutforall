@@ -6098,12 +6098,13 @@ impl Scout4All {
         }
     }
 
-    /// The terms of use: the statistics sent unless turned off, below them.
+    /// The terms of use: the statistics sent unless turned off, below them;
+    /// without a server for them, nothing about them.
     pub fn terms(&self) -> Terms {
         let labels = self.language.labels();
         Terms {
             title: labels.terms_of_use.to_string(),
-            paragraphs: build_config::terms(labels, CONTACTS),
+            paragraphs: build_config::terms(labels, CONTACTS, self.offers_statistics_upload()),
         }
     }
 
@@ -7897,12 +7898,24 @@ pub(crate) mod tests {
         let it = labels(LanguageEnum::It);
         assert_eq!(
             terms.paragraphs,
-            scout4all_core::build_config::terms(it, scout4all_core::build_config::CONTACTS)
+            scout4all_core::build_config::terms(it, scout4all_core::build_config::CONTACTS, true)
         );
         app.set_language("pl".into());
         assert_eq!(app.terms().title, "warunki korzystania");
         app.set_language("xx".into());
         assert_eq!(app.terms().title, "terms of use");
+    }
+
+    #[test]
+    fn without_a_server_the_terms_tell_nothing_about_the_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap().to_string();
+        let app = Scout4All::for_tests_without_server(path, "it".into()).unwrap();
+        let it = labels(LanguageEnum::It);
+        assert_eq!(
+            app.terms().paragraphs,
+            scout4all_core::build_config::terms(it, scout4all_core::build_config::CONTACTS, false)
+        );
     }
 
     #[test]

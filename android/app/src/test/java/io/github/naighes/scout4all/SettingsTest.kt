@@ -91,6 +91,20 @@ class BareBuildTest {
         terms = true
         rule.waitForText(string(R.string.accept_terms))
         rule.onNodeWithText(string(R.string.send_statistics)).assertDoesNotExist()
+        // nothing about sending them in the terms themselves
+        val paragraphs = core { it.terms() }.paragraphs
+        assertEquals(3, paragraphs.size)
+        paragraphs.forEach { rule.onNodeWithText(it).assertExists() }
+    }
+
+    @Test
+    fun theExportOfAnArchiveNamesNoChoiceAboutTheStatistics() {
+        rule.setContent { Scout4AllTheme { LocalArchivesScreen(onBack = {}) } }
+        rule.waitForText(string(R.string.export_local_archive))
+        rule.onNode(hasText(string(R.string.export_local_archive)) and hasClickAction()).performClick()
+        rule.waitForText(string(R.string.export_holds))
+        rule.onNodeWithText(string(R.string.export_left_out_without_statistics)).assertExists()
+        rule.onNodeWithText(string(R.string.export_left_out)).assertDoesNotExist()
     }
 }
 

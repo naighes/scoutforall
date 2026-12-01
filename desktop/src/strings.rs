@@ -402,6 +402,9 @@ pub struct Strings {
     pub export_also: &'static str,
     pub export_leaves: &'static str,
     pub export_left_out: &'static str,
+    /// `export_left_out` without a server for the statistics: no choice
+    /// about them
+    pub export_left_out_without_statistics: &'static str,
     pub export_without_contacts: &'static str,
     /// as `programs_of`: the videos in the folder of the archive
     pub export_videos_inside: [&'static str; 4],
@@ -1240,6 +1243,7 @@ What did you expect instead?
     export_also: "Also competitions, gyms, the training schedule, logos, photos, the preferences of the archive and the links to the videos (video files: {1}).",
     export_leaves: "Left out",
     export_left_out: "The video files, what was deleted, the accepted terms, the choice about statistics and the settings of the app.",
+    export_left_out_without_statistics: "The video files, what was deleted, the accepted terms and the settings of the app.",
     export_without_contacts: "The contacts (email, phone, birth place) will not be in the file.",
     export_videos_inside: [
         "",
@@ -2084,6 +2088,7 @@ Cosa ti aspettavi invece?
     export_also: "Anche competizioni, palestre, programmazione degli allenamenti, loghi, foto, preferenze dell'archivio e collegamenti ai video (file video: {1}).",
     export_leaves: "Restano fuori",
     export_left_out: "I file dei video, le cose eliminate, i termini accettati, la scelta sulle statistiche e le impostazioni dell'app.",
+    export_left_out_without_statistics: "I file dei video, le cose eliminate, i termini accettati e le impostazioni dell'app.",
     export_without_contacts: "I contatti (email, telefono, luogo di nascita) non saranno nel file.",
     export_videos_inside: [
         "",
@@ -2933,6 +2938,7 @@ O que você esperava?
     export_also: "Também competições, ginásios, a programação dos treinos, logotipos, fotos, as preferências do arquivo e os links para os vídeos (arquivos de vídeo: {1}).",
     export_leaves: "Ficam de fora",
     export_left_out: "Os arquivos de vídeo, o que foi excluído, os termos aceitos, a escolha sobre as estatísticas e as configurações do app.",
+    export_left_out_without_statistics: "Os arquivos de vídeo, o que foi excluído, os termos aceitos e as configurações do app.",
     export_without_contacts: "Os contatos (email, telefone, local de nascimento) não estarão no arquivo exportado.",
     export_videos_inside: [
         "",
@@ -3788,6 +3794,7 @@ Czego się spodziewałeś(-aś)?
     export_also: "Także rozgrywki, hale, plan treningów, logo, zdjęcia, preferencje archiwum i odnośniki do nagrań (pliki nagrań: {1}).",
     export_leaves: "Poza plikiem",
     export_left_out: "Pliki nagrań, usunięte elementy, zaakceptowane warunki, wybór dotyczący statystyk i ustawienia aplikacji.",
+    export_left_out_without_statistics: "Pliki nagrań, usunięte elementy, zaakceptowane warunki i ustawienia aplikacji.",
     export_without_contacts: "Kontaktów (e-mail, telefon, miejsce urodzenia) nie będzie w pliku.",
     export_videos_inside: [
         "",
@@ -4637,6 +4644,7 @@ const JA: Strings = Strings {
     export_also: "大会、体育館、練習の予定、ロゴ、写真、アーカイブの設定、動画へのリンク（動画ファイル: {1}）も含まれます。",
     export_leaves: "含まれないもの",
     export_left_out: "動画ファイル、削除したもの、同意した利用規約、統計の選択、アプリの設定。",
+    export_left_out_without_statistics: "動画ファイル、削除したもの、同意した利用規約、アプリの設定。",
     export_without_contacts: "連絡先（メール、電話番号、出生地）はファイルに含まれません。",
     export_videos_inside: [
         "",
