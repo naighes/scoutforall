@@ -6,6 +6,7 @@ use {
     crate::{
         archive_export::{self, ArchiveExport},
         archive_import::{self, ArchiveImport},
+        archive_relink::{self, ArchiveRelink},
         collect::Collect,
         form::{self, Field, Form},
         general::Scroll,
@@ -22,7 +23,7 @@ use {
     scout4all_mobile::{
         ExportedArchive, LocalArchiveEntry, LocalArchiveVideos, MobileError, Scout4All,
     },
-    std::sync::Arc,
+    std::{path::PathBuf, sync::Arc},
 };
 
 /// The field of the name in its form.
@@ -47,6 +48,10 @@ pub enum Message {
     StartCollect,
     /// what's said closed, or the copies stopped
     CloseCollect,
+    /// the missing videos of the open archive: which they are, then what
+    /// would be found, to confirm
+    Relink,
+    RelinkAnswer(archive_relink::Answer),
     /// the open archive exported: what goes in the file, to confirm
     Export,
     ExportAnswer(archive_export::Answer),
@@ -66,6 +71,8 @@ pub enum Outcome {
     Choose(Option<String>),
     /// the file of a whole archive to choose
     PickArchive,
+    /// the folder of the missing videos to choose
+    PickRelinkFolder,
     /// the file of the open archive made: to share, or to save
     Exported {
         file: ExportedArchive,
@@ -125,12 +132,13 @@ pub struct ArchiveList {
     editor: Option<Editor>,
     deletion: Option<Deletion>,
     collect: Option<Collect>,
+    relink: Option<ArchiveRelink>,
     export: Option<ArchiveExport>,
     import: Option<ArchiveImport>,
-    /// why the videos can't be collected now
+    /// why the videos can't be collected or found again now
     held: Option<&'static str>,
-    /// matches point to copies made here: what's open has the paths of
-    /// before
+    /// matches point to copies made or files found here: what's open has
+    /// the paths of before
     pub repointed: bool,
     pub error: Option<String>,
 }
@@ -144,6 +152,7 @@ impl ArchiveList {
             editor: None,
             deletion: None,
             collect: None,
+            relink: None,
             export: None,
             import: None,
             held: None,
@@ -171,10 +180,11 @@ impl ArchiveList {
     }
 
     /// A deletion, an export or an import asked, or the videos being
-    /// collected: Tab does nothing.
+    /// collected or found again: Tab does nothing.
     pub fn confirming(&self) -> bool {
         self.deletion.is_some()
             || self.collect.is_some()
+            || self.relink.is_some()
             || self.export.is_some()
             || self.import.is_some()
     }
@@ -193,8 +203,8 @@ impl ArchiveList {
         }
     }
 
-    /// The videos can't be collected for as long as the page is open, and
-    /// why.
+    /// The videos can't be collected or found again for as long as the
+    /// page is open, and why.
     pub fn hold(&mut self, why: Option<&'static str>) {
         self.held = why;
     }
@@ -205,6 +215,7 @@ impl ArchiveList {
         self.editor = None;
         self.deletion = None;
         self.collect.take_if(|c| !c.running());
+        self.relink = None;
         self.export.take_if(|e| !e.running());
         self.import.take_if(|i| !i.running());
     }
@@ -347,6 +358,38 @@ impl ArchiveList {
         }
     }
 
+    fn ask_relink(&mut self) {
+        match self.held {
+            Some(why) => self.error = Some(why.to_string()),
+            None => match ArchiveRelink::ask(&self.core) {
+                Ok(relink) => self.relink = Some(relink),
+                Err(e) => self.error = Some(e),
+            },
+        }
+    }
+
+    /// The folder chosen, none when left: what would be found in it.
+    pub fn relink_folder(&mut self, folder: Option<PathBuf>) {
+        if let (Some(relink), Some(folder)) = (&mut self.relink, folder) {
+            self.error = relink.look_in(&self.core, &folder).err();
+        }
+    }
+
+    fn answer_relink(&mut self, answer: archive_relink::Answer) -> Outcome {
+        let Some(relink) = &mut self.relink else {
+            return Outcome::Stay;
+        };
+        match answer {
+            archive_relink::Answer::Close => self.relink = None,
+            archive_relink::Answer::Folder if relink.choosing() => {
+                return Outcome::PickRelinkFolder;
+            }
+            archive_relink::Answer::Folder => {}
+            archive_relink::Answer::Confirm => self.repointed |= relink.confirm(&self.core),
+        }
+        Outcome::Stay
+    }
+
     /// Running, only stopped: how it ended is still to be said.
     fn close_collect(&mut self) {
         match &self.collect {
@@ -474,6 +517,13 @@ impl ArchiveList {
             }
             return Outcome::Stay;
         }
+        // the videos found again take only their answers
+        if self.relink.is_some() {
+            return match message {
+                Message::RelinkAnswer(answer) => self.answer_relink(answer),
+                _ => Outcome::Stay,
+            };
+        }
         // a deletion asked takes only its answer
         if let Some(deletion) = &mut self.deletion {
             match message {
@@ -504,6 +554,10 @@ impl ArchiveList {
             }
             (Message::Collect, None) => {
                 self.ask_collect();
+                Outcome::Stay
+            }
+            (Message::Relink, None) => {
+                self.ask_relink();
                 Outcome::Stay
             }
             (Message::Export, None) => {
@@ -552,6 +606,12 @@ impl ArchiveList {
             }
             return Outcome::Stay;
         }
+        if let Some(relink) = &self.relink {
+            return match relink.key(ck) {
+                Some(answer) => self.answer_relink(answer),
+                None => Outcome::Stay,
+            };
+        }
         let count = self.listed.len();
         match ck {
             k if k == BACK_KEY => return Outcome::Close,
@@ -564,6 +624,7 @@ impl ArchiveList {
             k if k == key!(i) => return Outcome::PickArchive,
             k if k == key!(e) => self.rename(s, self.selected),
             k if k == key!(v) => self.ask_collect(),
+            k if k == key!(l) => self.ask_relink(),
             k if k == key!(x) => self.ask_export(),
             k if k == key!(backspace) || k == key!(delete) => self.ask_deletion(s, self.selected),
             _ => {}
@@ -605,6 +666,9 @@ impl ArchiveList {
                 .map(|(key, what)| (key.to_string(), what.to_string()))
                 .collect();
         }
+        if let Some(relink) = &self.relink {
+            return relink.hints(s);
+        }
         let selected = self.listed.get(self.selected);
         let created = selected.is_some_and(|a| a.id.is_some());
         let removable = selected.and_then(deletable).is_some();
@@ -618,6 +682,7 @@ impl ArchiveList {
             ("⌫", s.delete_archive),
             // of the open one, whatever the row
             ("v", s.collect_videos),
+            ("l", s.relink_archive),
             ("x", s.export_local_archive),
             ("Esc", s.back),
         ]
@@ -653,6 +718,9 @@ impl ArchiveList {
         if let Some(collect) = &self.collect {
             return collect.view(s, c, Message::StartCollect, Message::CloseCollect);
         }
+        if let Some(relink) = &self.relink {
+            return relink.view(s, c).map(Message::RelinkAnswer);
+        }
         let rows = self.listed.iter().enumerate().map(|(i, archive)| {
             let in_use = archive
                 .open
@@ -686,6 +754,9 @@ impl ArchiveList {
             let collect = archive
                 .open
                 .then(|| ui::pill(s.collect_videos, false, Some(Message::Collect), c));
+            let relink = archive
+                .open
+                .then(|| ui::pill(s.relink_archive, false, Some(Message::Relink), c));
             let export = archive
                 .open
                 .then(|| ui::pill(s.export_local_archive, false, Some(Message::Export), c));
@@ -713,6 +784,7 @@ impl ArchiveList {
                 c,
             ),]
             .push(collect)
+            .push(relink)
             .push(export)
             .push(rename)
             .push(delete)
@@ -751,7 +823,7 @@ impl ArchiveList {
 mod tests {
     use {
         super::*,
-        crate::strings::strings,
+        crate::{notice::Level, strings::strings},
         scout4all_core::{localization::labels, shapes::enums::LanguageEnum},
         scout4all_mobile::{MatchSide, video::NewVideoFile},
     };
@@ -1118,15 +1190,98 @@ mod tests {
         assert!(list.hints(s).iter().all(|(key, _)| key != "Enter"));
     }
 
+    /// The missing files said first, then what the folder chosen would
+    /// give them: nothing changed until confirmed.
     #[test]
-    fn the_videos_not_collected_while_held() {
+    fn the_missing_videos_found_again_once_confirmed() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let old = tempfile::tempdir().unwrap();
+        let new = tempfile::tempdir().unwrap();
+        std::fs::write(new.path().join("gara.mp4"), b"video").unwrap();
+        let mut list = with_videos(
+            &dir,
+            &[&old.path().join("gara.mp4"), &old.path().join("lost.mp4")],
+        );
+        let said = |list: &ArchiveList| -> String {
+            let said = list.relink.as_ref().map(|r| r.said(s)).unwrap_or_default();
+            said.into_iter().map(|(_, line)| line).collect()
+        };
+        let missing = |list: &ArchiveList| list.core.missing_videos().unwrap().len();
+
+        list.key(s, key!(l));
+        assert!(list.confirming() && !collecting(&list));
+        let told = said(&list);
+        assert!(
+            told.contains("gara.mp4") && told.contains("lost.mp4"),
+            "{told}"
+        );
+        // nothing else while it's asked
+        list.update(s, Message::Delete(0));
+        assert_eq!(list.update(s, Message::Choose(0)), Outcome::Stay);
+        assert_eq!(list.key(s, key!(enter)), Outcome::PickRelinkFolder);
+        // no folder chosen: still asked
+        list.relink_folder(None);
+        assert_eq!(list.key(s, key!(enter)), Outcome::PickRelinkFolder);
+
+        list.relink_folder(Some(new.path().to_path_buf()));
+        let told = said(&list);
+        let found = new.path().join("gara.mp4").display().to_string();
+        assert!(told.contains(&found), "{told}");
+        assert!(told.contains(&ui::fill(s.relink_left, &["lost.mp4".into()])));
+        // Esc leaves everything as it was
+        assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
+        assert!(!list.confirming() && !list.repointed);
+        assert_eq!(missing(&list), 2);
+
+        assert_eq!(list.update(s, Message::Relink), Outcome::Stay);
+        list.relink_folder(Some(new.path().to_path_buf()));
+        list.key(s, key!(enter));
+        assert!(list.repointed);
+        assert_eq!(missing(&list), 1);
+        let told = said(&list);
+        assert!(told.starts_with("1 file ricollegato"), "{told}");
+        assert!(told.contains("lost.mp4"), "{told}");
+        list.key(s, key!(enter));
+        assert!(!list.confirming());
+
+        // nothing in the folder: only to read
+        list.key(s, key!(l));
+        list.relink_folder(Some(new.path().to_path_buf()));
+        assert!(list.hints(s).iter().all(|(key, _)| key != "Enter"));
+        list.key(s, key!(enter));
+        assert!(list.confirming());
+        list.key(s, BACK_KEY);
+        assert!(!list.confirming());
+    }
+
+    #[test]
+    fn nothing_missing_to_find_again() {
         let s = strings(LanguageEnum::It);
         let dir = tempfile::tempdir().unwrap();
         let mut list = list(&dir);
-        list.hold(Some(s.collect_while_recording));
-        list.key(s, key!(v));
+
+        list.key(s, key!(l));
+        let said = list.relink.as_ref().map(|r| r.said(s)).unwrap();
+        assert_eq!(said, [(Level::Info, s.relink_nothing.to_string())]);
+        assert_eq!(list.key(s, key!(enter)), Outcome::Stay);
+        assert!(list.hints(s).iter().all(|(key, _)| key != "Enter"));
+        list.update(s, Message::RelinkAnswer(archive_relink::Answer::Close));
         assert!(!list.confirming());
-        assert_eq!(list.error.as_deref(), Some(s.collect_while_recording));
+    }
+
+    #[test]
+    fn the_videos_not_collected_or_found_while_held() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = list(&dir);
+        list.hold(Some(s.videos_while_recording));
+        for key in [key!(v), key!(l)] {
+            list.error = None;
+            list.key(s, key);
+            assert!(!list.confirming());
+            assert_eq!(list.error.as_deref(), Some(s.videos_while_recording));
+        }
     }
 
     #[test]

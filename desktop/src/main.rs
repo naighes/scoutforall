@@ -11,6 +11,7 @@ mod agenda;
 mod archive_export;
 mod archive_import;
 mod archive_list;
+mod archive_relink;
 mod calendar;
 mod charts;
 mod collect;
@@ -358,6 +359,8 @@ enum Message {
     Picked(Option<String>, Option<transfer::Picked>),
     /// the file of a whole archive chosen, from the page of the archives
     ArchivePicked(Option<transfer::Picked>),
+    /// the folder of the missing videos of the archive
+    RelinkFolderPicked(Option<PathBuf>),
     Importing(transfer::Message),
     Sharing(transfer::ShareMessage),
     /// the sheet of the system shown, or why not
@@ -1054,10 +1057,11 @@ impl App {
             self.language,
             self.strings,
         );
-        // the videos aren't collected while one is being written: one copy
-        // at a time, and the disk left to the recording
+        // the videos aren't collected or found again while one is being
+        // written: one copy at a time, the disk left to the recording, and
+        // the paths to the one writing them
         let held = match (&self.recorder, &self.screen) {
-            (Some(_), _) => Some(self.strings.collect_while_recording),
+            (Some(_), _) => Some(self.strings.videos_while_recording),
             (None, Screen::Video(screen)) if screen.copying() => {
                 Some(self.strings.copy_in_progress)
             }
@@ -1604,6 +1608,12 @@ impl App {
                 }
                 return Task::none();
             }
+            Message::RelinkFolderPicked(folder) => {
+                if let Some(settings) = &mut self.settings {
+                    settings.picked_relink_folder(folder);
+                }
+                return Task::none();
+            }
             Message::Shared(Err(e)) => {
                 self.error = Some(e);
                 return Task::none();
@@ -1679,6 +1689,9 @@ impl App {
             }
             Some(settings::Outcome::PickArchive) => {
                 return Task::perform(transfer::pick_archive(s.archives), Message::ArchivePicked);
+            }
+            Some(settings::Outcome::PickRelinkFolder) => {
+                return Task::perform(pick_folder(), Message::RelinkFolderPicked);
             }
             Some(settings::Outcome::Exported { file, share }) => {
                 return self.archive_exported(file, share);

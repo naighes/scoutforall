@@ -21,6 +21,7 @@ use {
     scout4all_mobile::{
         Scout4All,
         collect::{CollectSummary, Collected, VideoToCollect},
+        video::VideoUser,
     },
     std::{
         sync::{
@@ -135,18 +136,48 @@ pub enum Collect {
     },
 }
 
+/// The matches of a file, in words.
+pub(crate) fn users_said(users: &[VideoUser], s: &Strings) -> String {
+    let users: Vec<String> = users
+        .iter()
+        .map(|u| format!("{} – {} ({})", u.team, u.opponent, s.day(&u.day)))
+        .collect();
+    users.join(", ")
+}
+
+/// What's told in a dialog about the videos of the archive, scrolled when
+/// long.
+pub(crate) fn banners<'a, M: 'a>(lines: Vec<(Level, String)>, c: Colors) -> Element<'a, M> {
+    let lines = lines
+        .into_iter()
+        .map(|(level, line)| notice::banner(level, &line, c));
+    container(scrollable(
+        Column::with_children(lines)
+            .spacing(10)
+            .padding(iced::Padding {
+                right: 14.0,
+                ..iced::Padding::ZERO
+            }),
+    ))
+    .max_height(360)
+    .into()
+}
+
+/// A dialog about the videos of the archive, in the middle of the page.
+pub(crate) fn dialog<'a, M: 'a>(title: &str, content: Column<'a, M>, c: Colors) -> Element<'a, M> {
+    container(container(ui::panel_with(title, vec![], content.spacing(18), c)).max_width(720))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 /// The files not found, each with the matches it is of.
 fn missing_said(missing: &[VideoToCollect], s: &Strings) -> Option<String> {
     let said: Vec<String> = missing
         .iter()
-        .map(|file| {
-            let users: Vec<String> = file
-                .users
-                .iter()
-                .map(|u| format!("{} – {} ({})", u.team, u.opponent, s.day(&u.day)))
-                .collect();
-            format!("\n{} — {}", file.name, users.join(", "))
-        })
+        .map(|file| format!("\n{} — {}", file.name, users_said(&file.users, s)))
         .collect();
     (!said.is_empty()).then(|| ui::fill(s.collect_not_found, &[said.concat()]))
 }
@@ -277,20 +308,6 @@ impl Collect {
         start: M,
         close: M,
     ) -> Element<'a, M> {
-        let said = |lines: Vec<(Level, String)>| {
-            let lines = lines
-                .into_iter()
-                .map(|(level, line)| notice::banner(level, &line, c));
-            container(scrollable(
-                Column::with_children(lines)
-                    .spacing(10)
-                    .padding(iced::Padding {
-                        right: 14.0,
-                        ..iced::Padding::ZERO
-                    }),
-            ))
-            .max_height(360)
-        };
         let content: Column<'a, M> = match self {
             Collect::Asked { summary, free, .. } => {
                 let answers = match self.startable() {
@@ -303,7 +320,7 @@ impl Collect {
                     ),
                     false => ui::pill(s.close, false, Some(close), c),
                 };
-                column![said(asked_said(summary, *free, s)), answers]
+                column![banners(asked_said(summary, *free, s), c), answers]
             }
             Collect::Running(job) => {
                 let (file, count, percent) = job.progress();
@@ -318,23 +335,10 @@ impl Collect {
                 .align_x(Alignment::Center)
             }
             Collect::Over { files, done } => column![
-                said(over_said(files, done, s)),
+                banners(over_said(files, done, s), c),
                 ui::pill(s.close, false, Some(close), c),
             ],
         };
-        container(
-            container(ui::panel_with(
-                s.collect_videos,
-                vec![],
-                content.spacing(18),
-                c,
-            ))
-            .max_width(720),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
-        .into()
+        dialog(s.collect_videos, content, c)
     }
 }
