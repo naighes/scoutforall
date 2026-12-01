@@ -21,6 +21,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import io.github.naighes.scout4all.core.RemovableVideo
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,7 +95,9 @@ fun DeletionDialog(
 
 /** What's deleted for good once confirmed, as `DeletionDialog` asks:
  * `onDeleted` after; why not, when the core says so. `asking` shows the
- * question, e.g. from a button. */
+ * question, e.g. from a button. With `videos`, the files that can be deleted
+ * with it are asked about too: off every time, a second warning before they
+ * go, and deleted only once the removal is done. */
 @Composable
 fun Deletion(
     text: String,
@@ -98,26 +105,72 @@ fun Deletion(
     onAsking: (Boolean) -> Unit,
     delete: (Scout4All) -> Unit,
     onDeleted: () -> Unit,
+    videos: ((Scout4All) -> List<RemovableVideo>)? = null,
 ) {
     val app = LocalContext.current.applicationContext as Scout4AllApplication
     val scope = rememberCoroutineScope()
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    if (asking) {
-        DeletionDialog(
-            text,
-            onConfirm = {
-                onAsking(false)
-                scope.launch {
-                    try {
-                        app.core(delete)
-                        onDeleted()
-                    } catch (e: MobileException) {
-                        error = e.reason
-                    }
+    var left by rememberSaveable { mutableStateOf<String?>(null) }
+    // none until the files are known: asked before the removal, after it
+    // they aren't known any more
+    var files by remember { mutableStateOf<List<RemovableVideo>?>(null) }
+    var also by rememberSaveable { mutableStateOf(false) }
+    var warned by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(asking) {
+        files = when {
+            !asking -> {
+                also = false
+                warned = false
+                null
+            }
+            videos == null -> emptyList()
+            else -> try {
+                deletableVideos(app, app.core(videos))
+            } catch (_: MobileException) {
+                // not known: removed without touching any file
+                emptyList()
+            }
+        }
+    }
+    val confirmed = { doomed: List<RemovableVideo> ->
+        onAsking(false)
+        scope.launch {
+            try {
+                // once removed, the files go even leaving the screen
+                val kept = withContext(NonCancellable) {
+                    app.core(delete)
+                    deleteVideos(app, doomed)
                 }
-            },
-            onDismiss = { onAsking(false) },
-        )
+                when {
+                    kept.isEmpty() -> onDeleted()
+                    else -> left = kept.joinToString()
+                }
+            } catch (e: MobileException) {
+                error = e.reason
+            }
+        }
+        Unit
+    }
+    files?.takeIf { asking }?.let { found ->
+        when (warned && found.isNotEmpty()) {
+            true -> VideoDeletionWarning(found, onConfirm = { confirmed(found) }, onDismiss = { onAsking(false) })
+            false -> DeletionDialog(
+                text,
+                onConfirm = { if (also) warned = true else confirmed(emptyList()) },
+                onDismiss = { onAsking(false) },
+                asked = if (found.isEmpty()) {
+                    null
+                } else {
+                    { AlsoDelete(deleteTooLabel(found), also) { also = it } }
+                },
+            )
+        }
+    }
+    left?.let {
+        NoticeDialog(Notice.warning(stringResource(R.string.video_not_deleted, it))) {
+            left = null
+            onDeleted()
+        }
     }
     FailureDialog(error) { error = null }
 }

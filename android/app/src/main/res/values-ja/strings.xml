@@ -487,6 +487,17 @@
     <string name="video_move_earlier">前へ</string>
     <string name="video_move_later">後へ</string>
     <string name="video_remove_file">ビデオから外す</string>
+    <string name="video_delete_too">動画ファイルも削除する（%1$s、%2$s）</string>
+    <string name="video_delete_file_too">ファイルも削除する（%1$s）</string>
+    <string name="video_remove_title">ファイルを試合から外しますか？</string>
+    <string name="video_remove_text">%1$sはアーカイブ内にあります。試合から外すだけでは、アプリに表示されないまま容量を使い続けます。</string>
+    <string name="video_remove_yes">外す</string>
+    <string name="video_deletion_title">本当に動画を削除しますか？</string>
+    <string name="video_deletion_text">これらのファイルはアプリからだけでなく、スマートフォンから削除されます。動画は撮り直せません。他のアーカイブや他のアプリで使われている可能性があり、他の端末（同期フォルダ、ネットワークディスク、メモリーカード）からも消えることがあります。</string>
+    <string name="video_outside_archive">アーカイブの外</string>
+    <string name="video_left_without">動画がなくなる試合: %1$s</string>
+    <string name="video_delete_yes">動画を削除</string>
+    <string name="video_not_deleted">次の動画は削除できず、元の場所に残っています: %1$s</string>
     <string name="video_clip">クリップ</string>
     <string name="video_clip_explained">イベントへ移動すると、%1$d 秒後にビデオが自動で止まります</string>
     <string name="watch_clips">ビデオで見る</string>

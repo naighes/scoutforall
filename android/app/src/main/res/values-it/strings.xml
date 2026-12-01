@@ -490,6 +490,17 @@
     <string name="video_move_earlier">Prima</string>
     <string name="video_move_later">Dopo</string>
     <string name="video_remove_file">Togli dal video</string>
+    <string name="video_delete_too">Elimina anche i file del video (%1$s, %2$s)</string>
+    <string name="video_delete_file_too">Elimina anche il file (%1$s)</string>
+    <string name="video_remove_title">Togliere il file dalla partita?</string>
+    <string name="video_remove_text">%1$s è nell\'archivio: tolto soltanto dalla partita, resta lì a occupare spazio, senza più vedersi nell\'app.</string>
+    <string name="video_remove_yes">Togli</string>
+    <string name="video_deletion_title">Eliminare davvero il video?</string>
+    <string name="video_deletion_text">Questi file saranno eliminati dal telefono, non solo dall\'app. Un video non si può rigirare: potrebbero essere usati in altri archivi o da altre app, e sparire anche da altri dispositivi (cartelle sincronizzate, dischi di rete, schede di memoria).</string>
+    <string name="video_outside_archive">Fuori dall\'archivio</string>
+    <string name="video_left_without">Restano senza video: %1$s</string>
+    <string name="video_delete_yes">Elimina il video</string>
+    <string name="video_not_deleted">Video non eliminati, sono ancora dov\'erano: %1$s</string>
     <string name="video_clip">Clip</string>
     <string name="video_clip_explained">Andando a un evento, il video si ferma da solo %1$d s dopo</string>
     <string name="watch_clips">Rivedi in video</string>

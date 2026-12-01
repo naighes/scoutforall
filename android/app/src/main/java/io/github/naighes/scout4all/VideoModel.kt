@@ -21,6 +21,7 @@ import io.github.naighes.scout4all.core.MatchSide
 import io.github.naighes.scout4all.core.ClipPick
 import io.github.naighes.scout4all.core.MobileException
 import io.github.naighes.scout4all.core.NewVideoFile
+import io.github.naighes.scout4all.core.RemovableVideo
 import io.github.naighes.scout4all.core.SavedClips
 import io.github.naighes.scout4all.core.restoreClips
 import io.github.naighes.scout4all.core.saveClips
@@ -105,6 +106,10 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         private set
     /** the files (as saved) that can't be read, to look for in a folder */
     var lost by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** the file in the archive being taken off the video, and where it is
+     * in it */
+    var removing by mutableStateOf<Pair<Int, RemovableVideo>?>(null)
         private set
     /** the copies being made, if any: meanwhile nothing else is done */
     var copying by mutableStateOf<CopyProgress?>(null)
@@ -522,6 +527,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+                keepWritable(context, uri)
             }
         }
         val new = uris.map { NewVideoFile(it.toString(), displayName(context, it)) }
@@ -653,6 +659,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                     runCatching {
                         app.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
+                    keepWritable(app, tree)
                     loadFiles()
                 }
                 told = listOf(Told.Relinked(outcome.found.toInt(), outcome.left))
@@ -673,7 +680,46 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
 
     fun moveFile(index: Int, earlier: Boolean) = change(files = true) { it.moveFile(index.toUInt(), earlier) }
 
-    fun removeFile(index: Int) = change(files = true) { it.removeFile(index.toUInt()) }
+    /** The file taken off the video: of one in the archive, which would stay
+     * there unseen, asked first whether to delete it too. */
+    fun removeFile(index: Int) {
+        val r = review ?: return
+        viewModelScope.launch {
+            try {
+                when (val file = app.onCore { r.removableFile(index.toUInt()) }) {
+                    null -> change(files = true) { it.removeFile(index.toUInt()) }
+                    else -> removing = index to file
+                }
+            } catch (e: MobileException) {
+                error = e.reason
+            }
+        }
+    }
+
+    /** The answer to what `removing` asks: the file deleted after it left the
+     * video, when asked. */
+    fun confirmRemoval(delete: Boolean) {
+        val r = review ?: return
+        val (index, file) = removing ?: return
+        removing = null
+        viewModelScope.launch {
+            try {
+                told = emptyList()
+                app.onCore { r.removeFile(index.toUInt()) }
+                loadFiles()
+                if (delete) {
+                    val kept = deleteVideos(app, listOf(file))
+                    if (kept.isNotEmpty()) told = listOf(Told.NotDeleted(kept))
+                }
+            } catch (e: MobileException) {
+                error = e.reason
+            }
+        }
+    }
+
+    fun keepFile() {
+        removing = null
+    }
 
     /** Work that outlives a dialog: saving the video made. */
     fun viewModelScopeLaunch(block: suspend () -> Unit) {

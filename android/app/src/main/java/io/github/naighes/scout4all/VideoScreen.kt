@@ -173,6 +173,7 @@ fun VideoScreen(request: VideoRequest, onBack: () -> Unit) {
     if (montage) MontageDialog(model) { montage = false }
     model.error?.let { NoticeDialog(Notice.error(it), model::dismissError) }
     model.copying?.let { CopyDialog(it, model::cancelCopy) }
+    model.removing?.let { (_, file) -> FileRemovalDialog(file, model::confirmRemoval, model::keepFile) }
     if (model.copying == null && model.told.isNotEmpty()) NoticeDialog(toldNotice(model.told), model::dismissTold)
     Turning()
     Immersive(landscape)
@@ -431,6 +432,9 @@ private fun toldNotice(told: List<Told>): Notice {
                 val text = listOfNotNull(linked, left).joinToString("\n")
                 if (left == null) Notice.info(text) else Notice.warning(text)
             }
+            is Told.NotDeleted -> Notice.warning(
+                stringResource(R.string.video_not_deleted, t.names.joinToString()),
+            )
             is Told.UsedBy -> Notice.warning(
                 t.files.map { (name, users) ->
                     val matches = users.joinToString { "${it.team} – ${it.opponent} (${usedDay(it.day)})" }

@@ -493,6 +493,17 @@
     <string name="video_move_earlier">Wcześniej</string>
     <string name="video_move_later">Później</string>
     <string name="video_remove_file">Usuń z wideo</string>
+    <string name="video_delete_too">Usuń też pliki wideo (%1$s, %2$s)</string>
+    <string name="video_delete_file_too">Usuń też plik (%1$s)</string>
+    <string name="video_remove_title">Odłączyć plik od meczu?</string>
+    <string name="video_remove_text">%1$s jest w archiwum: odłączony tylko od meczu, zostaje w nim i zajmuje miejsce, choć nie widać go w aplikacji.</string>
+    <string name="video_remove_yes">Odłącz</string>
+    <string name="video_deletion_title">Na pewno usunąć wideo?</string>
+    <string name="video_deletion_text">Te pliki zostaną usunięte z telefonu, nie tylko z aplikacji. Nagrania nie da się powtórzyć: mogą z nich korzystać inne archiwa lub aplikacje, mogą też zniknąć z innych urządzeń (synchronizowane foldery, dyski sieciowe, karty pamięci).</string>
+    <string name="video_outside_archive">Poza archiwum</string>
+    <string name="video_left_without">Zostaną bez wideo: %1$s</string>
+    <string name="video_delete_yes">Usuń wideo</string>
+    <string name="video_not_deleted">Nie usunięto tych wideo, są tam, gdzie były: %1$s</string>
     <string name="video_clip">Klip</string>
     <string name="video_clip_explained">Po przejściu do zdarzenia wideo zatrzymuje się samo %1$d s później</string>
     <string name="watch_clips">Obejrzyj na wideo</string>

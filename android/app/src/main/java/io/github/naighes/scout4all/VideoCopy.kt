@@ -43,6 +43,8 @@ sealed interface Told {
 
     /** how many missing files were found again, and the names of the ones
      * still missing */
+    data class NotDeleted(val names: List<String>) : Told
+
     data class Relinked(val found: Int, val left: List<String>) : Told
 
     /** each file with the other matches of the archive using it */

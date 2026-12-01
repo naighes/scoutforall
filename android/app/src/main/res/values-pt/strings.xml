@@ -490,6 +490,17 @@
     <string name="video_move_earlier">Antes</string>
     <string name="video_move_later">Depois</string>
     <string name="video_remove_file">Tirar do vídeo</string>
+    <string name="video_delete_too">Excluir também os arquivos do vídeo (%1$s, %2$s)</string>
+    <string name="video_delete_file_too">Excluir também o arquivo (%1$s)</string>
+    <string name="video_remove_title">Tirar o arquivo da partida?</string>
+    <string name="video_remove_text">%1$s está no arquivo: se só for tirado da partida, continua lá ocupando espaço, sem aparecer no app.</string>
+    <string name="video_remove_yes">Tirar</string>
+    <string name="video_deletion_title">Excluir mesmo o vídeo?</string>
+    <string name="video_deletion_text">Estes arquivos serão excluídos do telefone, não só do app. Um vídeo não pode ser filmado de novo: eles podem ser usados por outros arquivos ou apps, e sumir também de outros dispositivos (pastas sincronizadas, discos de rede, cartões de memória).</string>
+    <string name="video_outside_archive">Fora do arquivo</string>
+    <string name="video_left_without">Ficam sem vídeo: %1$s</string>
+    <string name="video_delete_yes">Excluir o vídeo</string>
+    <string name="video_not_deleted">Vídeos não excluídos, continuam onde estavam: %1$s</string>
     <string name="video_clip">Clipe</string>
     <string name="video_clip_explained">Indo a um evento, o vídeo para sozinho %1$d s depois</string>
     <string name="watch_clips">Rever no vídeo</string>
