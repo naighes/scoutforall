@@ -263,6 +263,17 @@
         <item quantity="other">アーカイブ内の動画%1$d本（%2$s）も削除されます。</item>
     </plurals>
     <string name="delete_local_archive_name">確認のため、名前「%1$s」を入力してください</string>
+    <string name="export_local_archive">エクスポート</string>
+    <string name="persons">人</string>
+    <string name="export_holds">ファイルに含まれるもの</string>
+    <string name="export_also">大会、体育館、練習の予定、ロゴ、写真、アーカイブの設定、動画へのリンク（動画ファイル: %1$d）も含まれます。</string>
+    <string name="export_leaves">含まれないもの</string>
+    <string name="export_left_out">動画ファイル、削除したもの、同意した利用規約、統計の選択、アプリの設定。</string>
+    <string name="export_without_contacts">連絡先（メール、電話番号、出生地）はファイルに含まれません。</string>
+    <plurals name="export_videos_inside">
+        <item quantity="other">アーカイブにコピーした動画が%1$d本あります。エクスポートするファイルには含まれず、アプリの外に取り出すこともできません。</item>
+    </plurals>
+    <string name="export_in_progress">アーカイブをエクスポートしています…</string>
     <string name="collect_videos">動画を集める</string>
     <string name="collect_ask">アーカイブにコピーするのは%1$s（%2$sで使用）、合計%3$sです（空き容量%4$s）。</string>
     <string name="collect_yes">コピー</string>

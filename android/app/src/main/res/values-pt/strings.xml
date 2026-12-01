@@ -265,6 +265,18 @@
         <item quantity="other">Também %1$d vídeos no arquivo (%2$s).</item>
     </plurals>
     <string name="delete_local_archive_name">Para confirmar, escreva o nome: “%1$s”</string>
+    <string name="export_local_archive">Exportar</string>
+    <string name="persons">Pessoas</string>
+    <string name="export_holds">No arquivo exportado</string>
+    <string name="export_also">Também competições, ginásios, a programação dos treinos, logotipos, fotos, as preferências do arquivo e os links para os vídeos (arquivos de vídeo: %1$d).</string>
+    <string name="export_leaves">Ficam de fora</string>
+    <string name="export_left_out">Os arquivos de vídeo, o que foi excluído, os termos aceitos, a escolha sobre as estatísticas e as configurações do app.</string>
+    <string name="export_without_contacts">Os contatos (email, telefone, local de nascimento) não estarão no arquivo exportado.</string>
+    <plurals name="export_videos_inside">
+        <item quantity="one">%1$d vídeo é uma cópia no arquivo: ele não está no arquivo exportado e não pode ser levado para fora do app.</item>
+        <item quantity="other">%1$d vídeos são cópias no arquivo: eles não estão no arquivo exportado e não podem ser levados para fora do app.</item>
+    </plurals>
+    <string name="export_in_progress">Exportação do arquivo em andamento…</string>
     <string name="collect_videos">Reunir os vídeos</string>
     <string name="collect_ask">A copiar para o arquivo: %1$s, de %2$s, %3$s no total (%4$s livres).</string>
     <string name="collect_yes">Copiar</string>

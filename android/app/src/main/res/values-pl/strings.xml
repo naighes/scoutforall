@@ -269,6 +269,20 @@
         <item quantity="other">Także %1$d nagrania w archiwum (%2$s).</item>
     </plurals>
     <string name="delete_local_archive_name">Aby potwierdzić, wpisz nazwę: „%1$s”</string>
+    <string name="export_local_archive">Eksportuj</string>
+    <string name="persons">Osoby</string>
+    <string name="export_holds">W pliku</string>
+    <string name="export_also">Także rozgrywki, hale, plan treningów, logo, zdjęcia, preferencje archiwum i odnośniki do nagrań (pliki nagrań: %1$d).</string>
+    <string name="export_leaves">Poza plikiem</string>
+    <string name="export_left_out">Pliki nagrań, usunięte elementy, zaakceptowane warunki, wybór dotyczący statystyk i ustawienia aplikacji.</string>
+    <string name="export_without_contacts">Kontaktów (e-mail, telefon, miejsce urodzenia) nie będzie w pliku.</string>
+    <plurals name="export_videos_inside">
+        <item quantity="one">%1$d nagranie to kopia w archiwum: nie ma go w eksportowanym pliku i nie można go wynieść poza aplikację.</item>
+        <item quantity="few">%1$d nagrania to kopie w archiwum: nie ma ich w eksportowanym pliku i nie można ich wynieść poza aplikację.</item>
+        <item quantity="many">%1$d nagrań to kopie w archiwum: nie ma ich w eksportowanym pliku i nie można ich wynieść poza aplikację.</item>
+        <item quantity="other">%1$d nagrania to kopie w archiwum: nie ma ich w eksportowanym pliku i nie można ich wynieść poza aplikację.</item>
+    </plurals>
+    <string name="export_in_progress">Trwa eksport archiwum…</string>
     <string name="collect_videos">Zbierz nagrania</string>
     <string name="collect_ask">Do skopiowania do archiwum: %1$s (%2$s), razem %3$s (wolne: %4$s).</string>
     <string name="collect_yes">Kopiuj</string>

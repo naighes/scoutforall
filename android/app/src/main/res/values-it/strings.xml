@@ -265,6 +265,18 @@
         <item quantity="other">Anche %1$d video nell\'archivio (%2$s).</item>
     </plurals>
     <string name="delete_local_archive_name">Per confermare, scrivi il nome: “%1$s”</string>
+    <string name="export_local_archive">Esporta</string>
+    <string name="persons">Persone</string>
+    <string name="export_holds">Nel file</string>
+    <string name="export_also">Anche competizioni, palestre, programmazione degli allenamenti, loghi, foto, preferenze dell\'archivio e collegamenti ai video (file video: %1$d).</string>
+    <string name="export_leaves">Restano fuori</string>
+    <string name="export_left_out">I file dei video, le cose eliminate, i termini accettati, la scelta sulle statistiche e le impostazioni dell\'app.</string>
+    <string name="export_without_contacts">I contatti (email, telefono, luogo di nascita) non saranno nel file.</string>
+    <plurals name="export_videos_inside">
+        <item quantity="one">%1$d video è una copia nell\'archivio: non è nel file esportato e non si può portare fuori dall\'app.</item>
+        <item quantity="other">%1$d video sono copie nell\'archivio: non sono nel file esportato e non si possono portare fuori dall\'app.</item>
+    </plurals>
+    <string name="export_in_progress">Esportazione dell\'archivio in corso…</string>
     <string name="collect_videos">Raccogli i video</string>
     <string name="collect_ask">Da copiare nell\'archivio: %1$s, di %2$s, %3$s in tutto (liberi %4$s).</string>
     <string name="collect_yes">Copia</string>

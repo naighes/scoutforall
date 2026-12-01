@@ -2,6 +2,7 @@ package io.github.naighes.scout4all
 
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,7 +62,8 @@ private const val NEW = ""
 /** The archives, as on the desktop: a touch opens one, and the app starts
  * again on it; new ones, their names and their deletion, confirmed by
  * writing the name. The default one keeps its name and is never deleted,
- * nor is the open one, whose videos are collected into it. */
+ * nor is the open one, which is exported whole and whose videos are
+ * collected into it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalArchivesScreen(onBack: () -> Unit) {
@@ -82,6 +84,8 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
     FailureDialog(error) { error = null }
     val collect = viewModel<CollectModel>()
     CollectDialog(collect)
+    val export = viewModel<ExportArchiveModel>()
+    ExportArchiveDialog(export)
     val open = { archive: LocalArchiveEntry ->
         scope.launch {
             try {
@@ -124,8 +128,13 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
                         )
                         // under the open one only: the others are never read
                         if (archive.open) {
-                            TextButton(onClick = { collect.ask(app) }, Modifier.padding(horizontal = 12.dp)) {
-                                Text(stringResource(R.string.collect_videos))
+                            FlowRow(Modifier.padding(horizontal = 12.dp)) {
+                                TextButton(onClick = { export.ask(app) }) {
+                                    Text(stringResource(R.string.export_local_archive))
+                                }
+                                TextButton(onClick = { collect.ask(app) }) {
+                                    Text(stringResource(R.string.collect_videos))
+                                }
                             }
                         }
                     }
