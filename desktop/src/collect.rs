@@ -47,6 +47,8 @@ pub struct Job {
     cancel: Arc<AtomicBool>,
     /// the files given, found or not
     files: Vec<VideoToCollect>,
+    /// asked whether to stop it, the copy going on meanwhile
+    asking: bool,
 }
 
 impl Job {
@@ -69,6 +71,7 @@ impl Job {
             state,
             cancel,
             files,
+            asking: false,
         }
     }
 
@@ -291,6 +294,18 @@ impl Collect {
         }
     }
 
+    /// Whether it is asked to stop the copy, still going on.
+    pub fn asking(&self) -> bool {
+        matches!(self, Collect::Running(job) if job.asking)
+    }
+
+    /// Asked first, before a copy is stopped (or not, `asking` again).
+    pub fn ask_stop(&mut self, asking: bool) {
+        if let Collect::Running(job) = self {
+            job.asking = asking;
+        }
+    }
+
     /// Whether any match points to a copy since the run ended just now.
     pub fn finished(&mut self) -> bool {
         let Collect::Running(job) = self else {
@@ -311,6 +326,8 @@ impl Collect {
         c: Colors,
         start: M,
         close: M,
+        stop: M,
+        keep: M,
     ) -> Element<'a, M> {
         let content: Column<'a, M> = match self {
             Collect::Asked { summary, free, .. } => {
@@ -326,6 +343,7 @@ impl Collect {
                 };
                 column![banners(asked_said(summary, *free, s), c), answers]
             }
+            Collect::Running(job) if job.asking => stop_asked(s, c, stop, keep),
             Collect::Running(job) => {
                 let (file, count, percent) = job.progress();
                 column![
@@ -345,4 +363,25 @@ impl Collect {
         };
         dialog(s.collect_videos, content, c)
     }
+}
+
+/// What's asked before a copy is stopped: Enter stops it, Esc goes on.
+pub(crate) fn stop_asked<'a, M: Clone + 'a>(
+    s: &'static Strings,
+    c: Colors,
+    stop: M,
+    keep: M,
+) -> Column<'a, M> {
+    column![
+        text(s.stop_copy_ask).size(SIZE_BODY),
+        ui::answers(
+            Some((theme::icons::CLOSE, s.keep_copying, keep)),
+            theme::icons::VIDEO,
+            s.stop_copy,
+            Some(stop),
+            c,
+        ),
+    ]
+    .spacing(14)
+    .align_x(Alignment::Center)
 }

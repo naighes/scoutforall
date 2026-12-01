@@ -7,7 +7,7 @@
 use {
     crate::{
         archive_list::size,
-        collect::{banners, dialog, users_said},
+        collect::{banners, dialog, stop_asked, users_said},
         live::space,
         notice::Level,
         strings::Strings,
@@ -48,6 +48,8 @@ pub struct Job {
     /// the files given, found or not
     files: Vec<VideoToCollect>,
     folder: PathBuf,
+    /// asked whether to stop it, the copy going on meanwhile
+    asking: bool,
 }
 
 impl Job {
@@ -72,6 +74,7 @@ impl Job {
             cancel,
             files,
             folder,
+            asking: false,
         }
     }
 
@@ -126,8 +129,12 @@ fn run(
 pub enum Answer {
     /// the folder to choose
     Folder,
-    /// the copies stopped, or the dialog closed
+    /// the dialog closed, or the copies asked to stop
     Close,
+    /// the copies stopped
+    Stop,
+    /// the copies go on
+    Keep,
 }
 
 /// Where the copying out is.
@@ -280,6 +287,17 @@ impl CopyOut {
         }
     }
 
+    pub fn asking(&self) -> bool {
+        matches!(self, CopyOut::Running(job) if job.asking)
+    }
+
+    /// Asked first, before a copy is stopped (or not, `asking` again).
+    pub fn ask_stop(&mut self, asking: bool) {
+        if let CopyOut::Running(job) = self {
+            job.asking = asking;
+        }
+    }
+
     /// Taken in once the run is over.
     pub fn finished(&mut self) {
         let CopyOut::Running(job) = self else {
@@ -310,6 +328,8 @@ impl CopyOut {
 
     pub fn key(&self, ck: KeyCombination) -> Option<Answer> {
         match ck {
+            k if k == key!(enter) && self.asking() => Some(Answer::Stop),
+            k if k == BACK_KEY && self.asking() => Some(Answer::Keep),
             k if k == key!(enter) && self.startable() => Some(Answer::Folder),
             k if k == key!(enter) && matches!(self, CopyOut::Over { .. }) => Some(Answer::Close),
             k if k == BACK_KEY => Some(Answer::Close),
@@ -319,12 +339,14 @@ impl CopyOut {
 
     pub fn hints(&self, s: &Strings) -> Vec<(String, String)> {
         let enter = match self {
+            CopyOut::Running(_) if self.asking() => Some(s.stop_copy),
             CopyOut::Asked(_) if self.startable() => Some(s.relink_choose_folder),
             CopyOut::Over { .. } => Some(s.close),
             _ => None,
         };
         let back = match self {
             CopyOut::Over { .. } => s.close,
+            CopyOut::Running(_) if self.asking() => s.keep_copying,
             _ => s.cancel,
         };
         enter
@@ -349,6 +371,9 @@ impl CopyOut {
                     false => ui::pill(s.close, false, Some(Answer::Close), c),
                 };
                 column![banners(self.said(s), c), answers]
+            }
+            CopyOut::Running(job) if job.asking => {
+                stop_asked(s, c, Answer::Stop, Answer::Keep)
             }
             CopyOut::Running(job) => {
                 let (file, count, percent) = job.progress();

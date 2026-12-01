@@ -47,8 +47,10 @@ pub enum Message {
     /// the videos of the open archive: what there is, to confirm
     Collect,
     StartCollect,
-    /// what's said closed, or the copies stopped
+    /// what's said closed, or the copies asked to stop
     CloseCollect,
+    StopCollect,
+    KeepCollect,
     /// the missing videos of the open archive: which they are, then what
     /// would be found, to confirm
     Relink,
@@ -424,22 +426,25 @@ impl ArchiveList {
 
     /// Running, only stopped, as `close_collect`.
     fn answer_copy_out(&mut self, answer: archive_copy_out::Answer) -> Outcome {
-        let Some(copy) = &self.copy_out else {
+        let Some(copy) = &mut self.copy_out else {
             return Outcome::Stay;
         };
         match answer {
             archive_copy_out::Answer::Folder if copy.startable() => return Outcome::PickCopyFolder,
             archive_copy_out::Answer::Folder => {}
-            archive_copy_out::Answer::Close if copy.running() => copy.cancel(),
+            archive_copy_out::Answer::Close if copy.running() => copy.ask_stop(true),
             archive_copy_out::Answer::Close => self.copy_out = None,
+            archive_copy_out::Answer::Stop => copy.cancel(),
+            archive_copy_out::Answer::Keep => copy.ask_stop(false),
         }
         Outcome::Stay
     }
 
-    /// Running, only stopped: how it ended is still to be said.
+    /// Running, asked first whether to stop: how it ended is still to be
+    /// said.
     fn close_collect(&mut self) {
-        match &self.collect {
-            Some(collect) if collect.running() => collect.cancel(),
+        match &mut self.collect {
+            Some(collect) if collect.running() => collect.ask_stop(true),
             _ => self.collect = None,
         }
     }
@@ -561,6 +566,8 @@ impl ArchiveList {
             match message {
                 Message::StartCollect => self.start_collect(),
                 Message::CloseCollect => self.close_collect(),
+                Message::StopCollect => self.collect.iter().for_each(Collect::cancel),
+                Message::KeepCollect => self.collect.iter_mut().for_each(|c| c.ask_stop(false)),
                 Message::Tick => return self.tick(),
                 _ => {}
             }
@@ -662,6 +669,12 @@ impl ArchiveList {
                     self.start_collect()
                 }
                 (k, Collect::Over { .. }) if k == key!(enter) => self.close_collect(),
+                (k, _) if k == key!(enter) && collect.asking() => {
+                    self.collect.iter().for_each(Collect::cancel)
+                }
+                (k, _) if k == BACK_KEY && collect.asking() => {
+                    self.collect.iter_mut().for_each(|c| c.ask_stop(false))
+                }
                 (k, _) if k == BACK_KEY => self.close_collect(),
                 (k, _) => self.scroll = general::scrolling(k),
             }
@@ -725,12 +738,14 @@ impl ArchiveList {
         }
         if let Some(collect) = &self.collect {
             let enter = match collect {
+                Collect::Running(_) if collect.asking() => Some(s.stop_copy),
                 Collect::Asked { .. } if collect.startable() => Some(s.collect_yes),
                 Collect::Over { .. } => Some(s.close),
                 _ => None,
             };
             let back = match collect {
                 Collect::Over { .. } => s.close,
+                Collect::Running(_) if collect.asking() => s.keep_copying,
                 _ => s.cancel,
             };
             return general::scrolling_hints()
@@ -804,7 +819,14 @@ impl ArchiveList {
             return export.view(s, c).map(Message::ExportAnswer);
         }
         if let Some(collect) = &self.collect {
-            return collect.view(s, c, Message::StartCollect, Message::CloseCollect);
+            return collect.view(
+                s,
+                c,
+                Message::StartCollect,
+                Message::CloseCollect,
+                Message::StopCollect,
+                Message::KeepCollect,
+            );
         }
         if let Some(copy) = &self.copy_out {
             return copy.view(s, c).map(Message::CopyOutAnswer);
@@ -1101,6 +1123,35 @@ mod tests {
         assert!(!list.confirming());
     }
 
+    /// As for the collecting: Esc asks first, Esc goes on, Enter stops.
+    #[test]
+    fn esc_while_copying_out_asks_before_stopping() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let held = dir.path().join(".videos");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("gara.mp4"), b"video").unwrap();
+        let mut list = with_videos(&dir, &[&held.join("gara.mp4")]);
+        let out = tempfile::tempdir().unwrap();
+        let asking = |list: &ArchiveList| list.copy_out.as_ref().is_some_and(CopyOut::asking);
+
+        list.key(s, key!(o));
+        list.copy_folder(Some(out.path().to_path_buf()));
+        assert!(collecting(&list) && !asking(&list));
+        list.key(s, BACK_KEY);
+        assert!(collecting(&list) && asking(&list));
+        list.key(s, BACK_KEY);
+        assert!(!asking(&list));
+        list.update(s, Message::CopyOutAnswer(archive_copy_out::Answer::Close));
+        assert!(asking(&list));
+        list.key(s, key!(enter));
+        while collecting(&list) {
+            list.update(s, Message::Tick);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(matches!(list.copy_out, Some(CopyOut::Over { .. })));
+    }
+
     #[test]
     fn without_a_server_the_export_names_no_choice_about_the_statistics() {
         let s = strings(LanguageEnum::It);
@@ -1297,6 +1348,41 @@ mod tests {
             .add_files(files, 0)
             .unwrap();
         ArchiveList::new(core)
+    }
+
+    /// Esc while copying doesn't stop it at once: it asks, Esc goes on,
+    /// Enter stops.
+    #[test]
+    fn esc_while_collecting_asks_before_stopping() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let original = outside.path().join("gara.mp4");
+        std::fs::write(&original, b"video").unwrap();
+        let mut list = with_videos(&dir, &[&original]);
+        let asking = |list: &ArchiveList| list.collect.as_ref().is_some_and(Collect::asking);
+
+        list.key(s, key!(v));
+        list.key(s, key!(enter));
+        assert!(collecting(&list) && !asking(&list));
+        assert!(list.hints(s).iter().all(|(_, what)| what != s.stop_copy));
+        // Esc asks
+        list.key(s, BACK_KEY);
+        assert!(collecting(&list) && asking(&list));
+        assert!(list.hints(s).contains(&("Enter".into(), s.stop_copy.into())));
+        assert!(list.hints(s).contains(&("Esc".into(), s.keep_copying.into())));
+        // Esc again goes on, the button of the dialog asks too
+        list.key(s, BACK_KEY);
+        assert!(!asking(&list));
+        list.update(s, Message::CloseCollect);
+        assert!(asking(&list));
+        list.update(s, Message::KeepCollect);
+        assert!(!asking(&list));
+        // Enter stops: how it ended is said, the dialog stays
+        list.key(s, BACK_KEY);
+        list.key(s, key!(enter));
+        done(&mut list, s);
+        assert!(matches!(list.collect, Some(Collect::Over { .. })));
     }
 
     /// Said first what there is, nothing copied until confirmed; at the end
