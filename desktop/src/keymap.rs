@@ -36,6 +36,8 @@ pub fn combination(key: &Key, modifiers: Modifiers) -> Option<KeyCombination> {
         Key::Named(Named::ArrowDown) => Some(KeyCode::Down),
         Key::Named(Named::PageUp) => Some(KeyCode::PageUp),
         Key::Named(Named::PageDown) => Some(KeyCode::PageDown),
+        Key::Named(Named::Home) => Some(KeyCode::Home),
+        Key::Named(Named::End) => Some(KeyCode::End),
         Key::Named(Named::F1) => Some(KeyCode::F(1)),
         Key::Named(Named::F2) => Some(KeyCode::F(2)),
         Key::Named(Named::F3) => Some(KeyCode::F(3)),
@@ -142,6 +144,18 @@ mod tests {
         );
         assert_eq!(digit(&key!('3')), Some(3));
         assert_eq!(digit(&key!(a)), None);
+    }
+
+    #[test]
+    fn home_and_end_reach_the_texts_that_scroll() {
+        assert_eq!(
+            combination(&Key::Named(Named::Home), Modifiers::empty()),
+            Some(key!(home))
+        );
+        assert_eq!(
+            combination(&Key::Named(Named::End), Modifiers::empty()),
+            Some(key!(end))
+        );
     }
 
     #[test]
