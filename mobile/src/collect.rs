@@ -10,9 +10,12 @@
 
 use crate::{
     MobileError, Scout4All,
-    video::{VideoUser, file_name, video_user},
+    video::{VideoUser, video_user},
 };
-use scout4all_core::{video, video_copy::CopyError};
+use scout4all_core::{
+    video::{self, file_name},
+    video_copy::CopyError,
+};
 use std::{collections::HashSet, io, path::Path};
 
 /// A file of the videos of the archive that is outside it.

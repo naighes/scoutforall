@@ -4,7 +4,8 @@
 //! The profile is saved in the database (`SqliteVideoProfiles`, TODO/001
 //! step 15); the versions before it saved it in `video.json`, next to the
 //! other files of the match (read by `legacy` for the migration). The
-//! exports leave it out, since its paths are of this computer.
+//! exports of a team or a match leave it out, since its paths are of this
+//! computer; the one of a whole archive rewrites them (`whole_archive`).
 //!
 //! Where an event is: `offset = event.timestamp − anchor.at +
 //! anchor.offset_ms`. The anchor is chosen by the user (an event and the
@@ -500,6 +501,42 @@ pub fn resolved_path(data_folder: &Path, stored: &str) -> PathBuf {
 /// only through the system.
 pub fn is_document(stored: &str) -> bool {
     stored.starts_with("content://")
+}
+
+/// The end of a path, or of a `content://` (its last part, decoded).
+pub fn file_name(path: &str) -> String {
+    let last = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let decoded = percent_decoded(last);
+    // a document of Android: "primary:Movies/20261101 175252.mp4"
+    decoded
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or(&decoded)
+        .to_string()
+}
+
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes.get(i), hex) {
+            (Some(b'%'), Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (Some(b), _) => {
+                out.push(*b);
+                i += 1;
+            }
+            (None, _) => break,
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Whether the file of the saved path is of the archive of `archive_folder`:

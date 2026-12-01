@@ -5,7 +5,8 @@
 //!
 //! - The video is of this device (its files are paths of this computer):
 //!   the profile is replaced as a whole when saved, as the roster of a
-//!   match, and never synced or exported.
+//!   match, never synced, and exported only with a whole archive, its
+//!   paths rewritten (`whole_archive`).
 //! - Its events are referred to by their ids: an event corrected in its
 //!   row (`SetWriter::update`) keeps its correction; an event undone, or
 //!   of a set removed, no longer has one (with the files, the same index

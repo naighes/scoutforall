@@ -11,6 +11,9 @@
 //!   match);
 //! - the persons whole, in a team or not;
 //! - the contacts only when asked for;
+//! - the video of the matches, not its files: of those the archive holds
+//!   the path in it, of the others only the name; what refers to an event
+//!   not exported is left out;
 //! - not the upload queue (of this device), the cache of the lists
 //!   (derived), the terms, the choice about the statistics and the other
 //!   settings of the user.
@@ -27,12 +30,15 @@ use crate::{
         archive_assets, sqlite, training_archive,
     },
     settings::ARCHIVE_KEYS,
-    video::in_archive,
+    video::{file_name, in_archive, resolved_path},
 };
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde_json::{Map, Value as Json};
-use std::path::Path;
+use std::{
+    collections::HashSet,
+    path::{Component, Path},
+};
 use uuid::Uuid;
 use zip::CompressionMethod::Deflated;
 
@@ -41,7 +47,7 @@ pub const PREFERENCES: &str = "preferences.json";
 /// The tables exported, in the order they're written (the foreign keys),
 /// each with the order of its rows; those of the training follow
 /// (`training_archive::OWN`).
-const TABLES: [(&str, &str); 10] = [
+const TABLES: [(&str, &str); 13] = [
     ("venues", "id"),
     ("persons", "id"),
     ("teams", "id"),
@@ -52,6 +58,9 @@ const TABLES: [(&str, &str); 10] = [
     ("sets", "match_id, number"),
     ("set_lineups", "match_id, set_number, side"),
     ("events", "match_id, set_number, seq"),
+    ("match_videos", "match_id"),
+    ("match_video_files", "match_id, position"),
+    ("match_video_corrections", "match_id, event_id"),
 ];
 
 /// How much of each thing an archive holds, to tell before exporting what
@@ -65,7 +74,7 @@ pub struct Contents {
     /// the sessions of the training
     pub sessions: usize,
     /// the files of video the matches are linked to, each counted once:
-    /// only their names go in the export
+    /// the files themselves stay out of the export
     pub videos: usize,
     /// those of them held by the archive, to be kept apart
     pub videos_inside: usize,
@@ -113,10 +122,11 @@ fn video_paths(tx: &Connection) -> Result<Vec<String>, AppError> {
     .map_err(sqlite)
 }
 
-/// The whole archive of `db` as zip bytes, exported `now`: of `settings`
-/// (the `config.json` of the archive) only its preferences.
+/// The whole archive of `db`, in `folder`, as zip bytes, exported `now`:
+/// of `settings` (the `config.json` of the archive) only its preferences.
 pub fn export(
     db: &Database,
+    folder: &Path,
     settings: &Map<String, Json>,
     contacts: Contacts,
     now: DateTime<Utc>,
@@ -126,6 +136,7 @@ pub fn export(
         let images = archive_assets::gather(tx, &mut tables)?;
         Ok((tables, images))
     })?;
+    let tables = portable(tables, folder);
     let tables: Vec<(&str, Vec<Row>)> = match contacts {
         Contacts::Included => tables,
         Contacts::Left => tables.into_iter().map(without_contacts).collect(),
@@ -206,6 +217,10 @@ fn tables(tx: &Connection) -> Result<Vec<(&'static str, Vec<Row>)>, AppError> {
                         .to_string(),
                     [of_matches[2].clone(), attendance.clone(), String::new()],
                 ),
+                "match_videos" | "match_video_files" | "match_video_corrections" => (
+                    "match_id IN (SELECT value FROM json_each(?1))".to_string(),
+                    of_matches.clone(),
+                ),
                 "competitions" => (
                     format!("deleted = 0 OR {}", archive::filter(table)),
                     of_matches.clone(),
@@ -221,6 +236,68 @@ fn tables(tx: &Connection) -> Result<Vec<(&'static str, Vec<Row>)>, AppError> {
         })
         .chain(own.into_iter().map(Ok))
         .collect()
+}
+
+/// The video of the matches as another device can read it: the paths of
+/// `portable_path`, nothing of an event not exported (the anchor keeps its
+/// time).
+fn portable<'a>(tables: Vec<(&'a str, Vec<Row>)>, folder: &Path) -> Vec<(&'a str, Vec<Row>)> {
+    let events: HashSet<String> = column_of(&tables, "events", "id").into_iter().collect();
+    let exported =
+        |row: &Row, column| archive::text(row, column).is_some_and(|e| events.contains(e));
+    tables
+        .into_iter()
+        .map(|(table, rows)| {
+            let rows = match table {
+                "match_videos" => rows
+                    .into_iter()
+                    .map(|mut row| {
+                        if !exported(&row, "anchor_event") {
+                            row.insert("anchor_event".into(), Json::Null);
+                        }
+                        row
+                    })
+                    .collect(),
+                "match_video_files" => rows
+                    .into_iter()
+                    .map(|mut row| {
+                        let path = archive::text(&row, "path")
+                            .map(|path| portable_path(folder, path, archive::text(&row, "name")));
+                        if let Some(path) = path {
+                            row.insert("path".into(), Json::from(path));
+                        }
+                        row
+                    })
+                    .collect(),
+                "match_video_corrections" => rows
+                    .into_iter()
+                    .filter(|row| exported(row, "event_id"))
+                    .collect(),
+                _ => rows,
+            };
+            (table, rows)
+        })
+        .collect()
+}
+
+/// The path of a file of video to export: relative to the folder of the
+/// archive when it holds it, with `/` on every system; otherwise only its
+/// name (the one kept, or the end of the path), never where it is.
+fn portable_path(folder: &Path, stored: &str, name: Option<&str>) -> String {
+    let resolved = resolved_path(folder, stored);
+    let inside = in_archive(folder, stored)
+        .then(|| resolved.strip_prefix(folder).ok())
+        .flatten();
+    match (inside, name) {
+        (Some(inside), _) => inside
+            .components()
+            .map(Component::as_os_str)
+            .map(|part| part.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        (None, Some(name)) => name.to_string(),
+        (None, None) => file_name(stored),
+    }
 }
 
 /// The texts of a column of the rows of a table.

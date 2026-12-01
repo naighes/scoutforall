@@ -127,6 +127,37 @@ mod tests {
         db
     }
 
+    /// `archive()` with files of video named or not, in the archive or out
+    /// of it, and the first match tied to an event, undone or not, with a
+    /// correction on each.
+    fn filmed() -> Database {
+        let db = archive();
+        let (m1, m2, kept, undone) = (id(11), id(12), id(71), id(72));
+        let sql = format!(
+            "INSERT INTO match_video_files (match_id, position, path, name) VALUES
+                 ('{m1}', 2, '/data/.videos/d.mp4', 'd.mp4'),
+                 ('{m1}', 3, 'content://films/document/primary%3AMovies%2Fe%201.mp4', NULL),
+                 ('{m1}', 4, 'content://films/42', 'f.mp4'),
+                 ('{m1}', 5, '/data/.archives/{m2}/.videos/g.mp4', NULL);
+             INSERT INTO sets (match_id, number, serving) VALUES ('{m1}', 1, 'a');
+             INSERT INTO events (id, match_id, set_number, seq, side, timestamp, event_type, deleted)
+             VALUES ('{kept}', '{m1}', 1, 0, 'a', '2026-11-26T12:01:00Z', 'S', 0),
+                    ('{undone}', '{m1}', 1, 1, 'a', '2026-11-26T12:02:00Z', 'S', 1);
+             INSERT INTO match_video_corrections VALUES
+                 ('{m1}', '{kept}', 100), ('{m1}', '{undone}', 200);
+             UPDATE match_videos SET anchor_at = '2026-11-26T12:01:00Z',
+                 anchor_offset_ms = 5,
+                 anchor_event = CASE match_id WHEN '{m1}' THEN '{kept}' END
+             WHERE match_id = '{m1}';"
+        );
+        db.write(|tx| {
+            tx.execute_batch(&sql).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        db
+    }
+
     fn files(archive: &[u8]) -> BTreeMap<String, Vec<u8>> {
         unzip(archive).unwrap().into_iter().collect()
     }
@@ -143,7 +174,7 @@ mod tests {
     }
 
     fn exported(db: &Database, contacts: Contacts) -> Vec<u8> {
-        export(db, &Map::new(), contacts, now()).unwrap()
+        export(db, Path::new("/data"), &Map::new(), contacts, now()).unwrap()
     }
 
     #[test]
@@ -183,19 +214,56 @@ mod tests {
             .map(String::as_str)
             .filter(|table| !files.contains_key(&format!("{table}.json")))
             .collect();
-        // the images are apart, the videos still to come (TODO/000)
-        let mut expected = vec![
-            "assets",
-            "match_summary",
-            "match_video_corrections",
-            "match_video_files",
-            "match_videos",
-            "upload_queue",
-        ];
+        // the images are apart
+        let mut expected = vec!["assets", "match_summary", "upload_queue"];
         let mut left = left;
         left.sort_unstable();
         expected.sort_unstable();
         assert_eq!(left, expected);
+    }
+
+    #[test]
+    fn the_videos_go_by_their_place_in_the_archive_or_by_name() {
+        let files = files(&exported(&filmed(), Contacts::Left));
+        let of = |table: &str, name: &str| column(&files, table, name);
+        assert_eq!(of("match_videos", "match_id"), ids_of(&[11, 12]));
+        assert_eq!(
+            of("match_video_files", "path"),
+            [
+                // of the first match
+                ".videos/a.mp4",
+                "b.mp4",
+                ".videos/d.mp4",
+                "e 1.mp4",
+                "f.mp4",
+                "g.mp4",
+                // of the second
+                ".videos/a.mp4",
+                "c",
+            ]
+        );
+        assert_eq!(of("match_video_files", "name")[2], json!("d.mp4"));
+        assert_eq!(of("match_video_corrections", "event_id"), ids_of(&[71]));
+        assert_eq!(of("match_videos", "anchor_event")[0], json!(id(71)));
+    }
+
+    #[test]
+    fn a_video_tied_to_an_event_not_exported_keeps_its_time() {
+        let db = filmed();
+        let sql = format!(
+            "UPDATE match_videos SET anchor_event = '{}' WHERE match_id = '{}'",
+            id(72),
+            id(11)
+        );
+        db.write(|tx| {
+            tx.execute_batch(&sql).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let files = files(&exported(&db, Contacts::Left));
+        let anchor = |name| column(&files, "match_videos", name)[0].clone();
+        assert_eq!(anchor("anchor_event"), Json::Null);
+        assert_eq!(anchor("anchor_offset_ms"), json!(5));
     }
 
     #[test]
@@ -216,6 +284,7 @@ mod tests {
         });
         let archive = export(
             &archive(),
+            Path::new("/data"),
             settings.as_object().unwrap(),
             Contacts::Left,
             now(),
@@ -271,7 +340,14 @@ mod tests {
     #[test]
     fn the_versions_before_read_the_manifest_and_ask_to_update() {
         let at = now();
-        let archive = export(&archive(), &Map::new(), Contacts::Left, at).unwrap();
+        let archive = export(
+            &archive(),
+            Path::new("/data"),
+            &Map::new(),
+            Contacts::Left,
+            at,
+        )
+        .unwrap();
         let old: ManifestV150 = serde_json::from_slice(&files(&archive)[MANIFEST]).unwrap();
         assert_eq!((old.format, old.kind, old.id), (2, Kind::Team, Uuid::nil()));
         assert_eq!(old.format, WHOLE_FORMAT);

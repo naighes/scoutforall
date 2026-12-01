@@ -10,9 +10,9 @@
 
 use crate::{
     LocalArchiveVideos, MobileError, Scout4All, parse_id,
-    video::{VideoReview, VideoUser, file_name, video_user},
+    video::{VideoReview, VideoUser, video_user},
 };
-use scout4all_core::video::{self, VideoUse};
+use scout4all_core::video::{self, VideoUse, file_name};
 use std::collections::HashSet;
 
 /// A file of a video that can be deleted.
