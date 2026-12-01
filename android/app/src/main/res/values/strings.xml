@@ -496,6 +496,12 @@
         <item quantity="other">%1$d files linked again</item>
     </plurals>
     <string name="video_relink_left">Still missing: %1$s. A file is found by its name, if only one in the folder has it. If it was renamed, use \"Add files\".</string>
+    <string name="relink_archive">Find the videos</string>
+    <string name="relink_archive_ask">Choose the folder where the missing videos of this archive are now: they are found by name (the folders inside it are not searched). The files are not moved or changed, and you see what would change before it does. Missing: %1$s</string>
+    <string name="relink_choose_folder">Choose the folder</string>
+    <string name="relink_nothing">No video is missing: those of the matches are all where they are saved.</string>
+    <string name="relink_preview">Check before confirming: two different recordings with the same name can\'t be told apart. These would be linked again: %1$s</string>
+    <string name="relink_yes">Link again</string>
     <string name="video_copy_into_archive">Copy into the archive</string>
     <string name="video_copy_explained">The files are copied into the archive, which the app keeps for itself: they take twice the space, and the copies go away if the app is uninstalled or its data deleted. The originals are not touched.</string>
     <string name="video_copy_files">Copy these files into the archive</string>

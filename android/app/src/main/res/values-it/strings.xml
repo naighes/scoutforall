@@ -496,6 +496,12 @@
         <item quantity="other">%1$d file ricollegati</item>
     </plurals>
     <string name="video_relink_left">Ancora mancanti: %1$s. Un file si ritrova dal nome, se nella cartella è uno solo ad averlo. Se è stato rinominato, usa \"Aggiungi file\".</string>
+    <string name="relink_archive">Ricollega i video</string>
+    <string name="relink_archive_ask">Scegli la cartella in cui ora si trovano i video mancanti di questo archivio: vengono ritrovati per nome (le sue sottocartelle non sono esaminate). I file non vengono spostati né modificati, e prima vedi cosa cambierebbe. Mancanti: %1$s</string>
+    <string name="relink_choose_folder">Scegli la cartella</string>
+    <string name="relink_nothing">Nessun video mancante: quelli delle partite sono tutti dove sono salvati.</string>
+    <string name="relink_preview">Controlla prima di confermare: due riprese diverse con lo stesso nome non si distinguono. Si ricollegherebbero: %1$s</string>
+    <string name="relink_yes">Ricollega</string>
     <string name="video_copy_into_archive">Copia nell\'archivio</string>
     <string name="video_copy_explained">I file vengono copiati nell\'archivio, che l\'app tiene per sé: occupano il doppio dello spazio, e le copie si perdono se l\'app viene disinstallata o i suoi dati cancellati. Gli originali non vengono toccati.</string>
     <string name="video_copy_files">Copia questi file nell\'archivio</string>

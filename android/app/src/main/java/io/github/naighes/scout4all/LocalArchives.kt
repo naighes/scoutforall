@@ -66,7 +66,7 @@ private const val NEW = ""
  * again on it; new ones, new or imported from a file, their names and their
  * deletion, confirmed by writing the name. The default one keeps its name and is never deleted,
  * nor is the open one, which is exported whole and whose videos are
- * collected into it. */
+ * collected into it or found again. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalArchivesScreen(onBack: () -> Unit) {
@@ -87,6 +87,8 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
     FailureDialog(error) { error = null }
     val collect = viewModel<CollectModel>()
     CollectDialog(collect)
+    val relink = viewModel<ArchiveRelinkModel>()
+    ArchiveRelinkDialog(relink)
     val export = viewModel<ExportArchiveModel>()
     ExportArchiveDialog(export)
     val import = viewModel<ImportArchiveModel>()
@@ -160,6 +162,9 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
                                 }
                                 TextButton(onClick = { collect.ask(app) }) {
                                     Text(stringResource(R.string.collect_videos))
+                                }
+                                TextButton(onClick = { relink.ask(app) }) {
+                                    Text(stringResource(R.string.relink_archive))
                                 }
                             }
                         }

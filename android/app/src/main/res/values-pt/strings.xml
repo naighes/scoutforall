@@ -496,6 +496,12 @@
         <item quantity="other">%1$d arquivos religados</item>
     </plurals>
     <string name="video_relink_left">Ainda ausentes: %1$s. Um arquivo é localizado pelo nome, se só um na pasta o tiver. Se foi renomeado, use \"Adicionar arquivos\".</string>
+    <string name="relink_archive">Localizar os vídeos</string>
+    <string name="relink_archive_ask">Escolha a pasta onde estão agora os vídeos ausentes deste arquivo: são localizados pelo nome (as subpastas não são examinadas). Os arquivos não são movidos nem alterados, e antes você vê o que mudaria. Ausentes: %1$s</string>
+    <string name="relink_choose_folder">Escolher a pasta</string>
+    <string name="relink_nothing">Nenhum vídeo ausente: os dos jogos estão todos onde foram salvos.</string>
+    <string name="relink_preview">Confira antes de confirmar: duas gravações diferentes com o mesmo nome não se distinguem. Seriam localizados: %1$s</string>
+    <string name="relink_yes">Localizar</string>
     <string name="video_copy_into_archive">Copiar para o arquivo</string>
     <string name="video_copy_explained">Os arquivos são copiados para o arquivo, que o app guarda para si: ocupam o dobro do espaço, e as cópias são perdidas se o app for desinstalado ou os seus dados apagados. Os originais não são alterados.</string>
     <string name="video_copy_files">Copiar estes arquivos para o arquivo</string>

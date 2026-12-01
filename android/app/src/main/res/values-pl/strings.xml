@@ -503,6 +503,12 @@
         <item quantity="other">Ponownie połączono %1$d pliki</item>
     </plurals>
     <string name="video_relink_left">Nadal brakuje: %1$s. Plik jest znajdowany po nazwie, jeśli w folderze tylko jeden ją ma. Jeśli zmieniono mu nazwę, użyj \"Dodaj pliki\".</string>
+    <string name="relink_archive">Znajdź nagrania</string>
+    <string name="relink_archive_ask">Wybierz folder, w którym są teraz brakujące nagrania tego archiwum: zostaną znalezione po nazwie (podfoldery nie są przeszukiwane). Pliki nie są przenoszone ani zmieniane, a przed zmianą zobaczysz, co się zmieni. Brakujące: %1$s</string>
+    <string name="relink_choose_folder">Wybierz folder</string>
+    <string name="relink_nothing">Nie brakuje żadnego nagrania: wszystkie nagrania meczów są tam, gdzie je zapisano.</string>
+    <string name="relink_preview">Sprawdź przed potwierdzeniem: dwóch różnych nagrań o tej samej nazwie nie da się rozróżnić. Zostałyby połączone ponownie: %1$s</string>
+    <string name="relink_yes">Połącz ponownie</string>
     <string name="video_copy_into_archive">Kopiuj do archiwum</string>
     <string name="video_copy_explained">Pliki są kopiowane do archiwum, które aplikacja przechowuje dla siebie: zajmują dwa razy więcej miejsca, a kopie przepadają po odinstalowaniu aplikacji lub usunięciu jej danych. Oryginały pozostają bez zmian.</string>
     <string name="video_copy_files">Skopiuj te pliki do archiwum</string>

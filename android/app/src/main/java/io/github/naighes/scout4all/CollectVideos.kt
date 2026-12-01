@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.naighes.scout4all.core.CollectSummary
 import io.github.naighes.scout4all.core.MobileException
+import io.github.naighes.scout4all.core.VideoUser
 import io.github.naighes.scout4all.core.VideoToCollect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,33 +140,40 @@ fun CollectDialog(model: CollectModel) {
         null -> {}
         is Collect.Running -> RunningDialog(s.progress, model::cancel)
         is Collect.Asked -> SaidDialog(
+            stringResource(R.string.collect_videos),
             askedSaid(s),
             onClose = model::close,
-            onStart = { model.start(app) }.takeIf { s.startable },
+            yes = (stringResource(R.string.collect_yes) to { model.start(app) }).takeIf { s.startable },
         )
-        is Collect.Over -> SaidDialog(overSaid(s), onClose = model::close)
-        is Collect.Failed -> SaidDialog(listOf(Notice.error(s.why)), onClose = model::close)
+        is Collect.Over -> SaidDialog(stringResource(R.string.collect_videos), overSaid(s), onClose = model::close)
+        is Collect.Failed ->
+            SaidDialog(stringResource(R.string.collect_videos), listOf(Notice.error(s.why)), onClose = model::close)
     }
 }
 
-/** What there is to say, each part with its level; `onStart` when there's
- * something to confirm. */
+/** What there is to say, each part with its level; `yes`, its words and what
+ * it does, when there's something to go on with. */
 @Composable
-private fun SaidDialog(said: List<Notice>, onClose: () -> Unit, onStart: (() -> Unit)? = null) = AlertDialog(
+internal fun SaidDialog(
+    title: String,
+    said: List<Notice>,
+    onClose: () -> Unit,
+    yes: Pair<String, () -> Unit>? = null,
+) = AlertDialog(
     onDismissRequest = onClose,
-    title = { Text(stringResource(R.string.collect_videos)) },
+    title = { Text(title) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             said.forEach { Banner(it.level, it.text) }
         }
     },
     confirmButton = {
-        when (onStart) {
+        when (yes) {
             null -> TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
-            else -> TextButton(onClick = onStart) { Text(stringResource(R.string.collect_yes)) }
+            else -> TextButton(onClick = yes.second) { Text(yes.first) }
         }
     },
-    dismissButton = onStart?.let { { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } } },
+    dismissButton = yes?.let { { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } } },
 )
 
 /** The copies being made: nothing else is done meanwhile, the page isn't
@@ -194,12 +202,16 @@ private fun RunningDialog(progress: CopyProgress, onCancel: () -> Unit) {
 @Composable
 private fun missingSaid(missing: List<VideoToCollect>): Notice? {
     if (missing.isEmpty()) return null
-    val files = missing.map { f ->
-        val users = f.users.joinToString { "${it.team} – ${it.opponent} (${usedDay(it.day)})" }
-        "\n${f.name} — $users"
-    }
-    return Notice.warning(stringResource(R.string.collect_not_found, files.joinToString("")))
+    val files = filesSaid(missing.map { it.name to it.users })
+    return Notice.warning(stringResource(R.string.collect_not_found, files))
 }
+
+/** The files, one per line, each with the matches it is of. */
+internal fun filesSaid(files: List<Pair<String, List<VideoUser>>>): String =
+    files.joinToString("") { (name, users) ->
+        val matches = users.joinToString { "${it.team} – ${it.opponent} (${usedDay(it.day)})" }
+        "\n$name — $matches"
+    }
 
 @Composable
 private fun askedSaid(asked: Collect.Asked): List<Notice> {

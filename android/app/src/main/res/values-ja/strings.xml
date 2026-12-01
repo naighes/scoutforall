@@ -491,6 +491,12 @@
         <item quantity="other">%1$d件のファイルを再リンクしました</item>
     </plurals>
     <string name="video_relink_left">まだ見つかりません: %1$s。フォルダー内に同じ名前のファイルが1つだけある場合に見つかります。名前を変更した場合は「ファイルを追加」を使ってください。</string>
+    <string name="relink_archive">動画を再リンク</string>
+    <string name="relink_archive_ask">このアーカイブの見つからない動画が現在あるフォルダーを選んでください。ファイル名で探します（サブフォルダーは探しません）。ファイルは移動も変更もされず、適用する前に変更内容を確認できます。見つからないファイル: %1$s</string>
+    <string name="relink_choose_folder">フォルダーを選択</string>
+    <string name="relink_nothing">見つからない動画はありません。試合の動画はすべて保存先にあります。</string>
+    <string name="relink_preview">確定する前に確認してください。同じ名前の別々の録画は区別できません。次のように再リンクします: %1$s</string>
+    <string name="relink_yes">再リンク</string>
     <string name="video_copy_into_archive">アーカイブにコピー</string>
     <string name="video_copy_explained">ファイルはアプリが管理するアーカイブにコピーされます。容量は2倍必要で、アプリをアンインストールするかデータを削除するとコピーは失われます。元のファイルは変更されません。</string>
     <string name="video_copy_files">これらのファイルをアーカイブにコピー</string>
