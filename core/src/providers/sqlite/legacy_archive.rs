@@ -35,7 +35,7 @@ use crate::{
     localization::{Labels, Language},
     providers::sqlite::{
         Database,
-        archive::{Imported, Kind, Manifest, copy_team, manifest, merge_staged},
+        archive::{Imported, Kind, Manifest, Scope, copy_team, manifest, merge_staged},
         not_found,
         rows::{insert_match, team_ids, whole_team_rows},
         sqlite,
@@ -65,11 +65,16 @@ fn message(label: &str) -> AppError {
     AppError::IO(IOError::Msg(label.to_string()))
 }
 
-/// What the archive is: a match of a version before that no team here
+/// What the archive is: a whole archive (`whole_archive`, imported apart)
+/// is an error; a match of a version before that no team here
 /// may take (`match_of_another_team`), or that all those that may have
 /// already (`match_already_exists`), is an error.
 pub fn open(db: &Database, archive: &[u8], labels: &Labels) -> Result<Opened, AppError> {
     match manifest(archive) {
+        // not one to merge: it makes an archive of its own
+        Some(manifest) if manifest.scope == Some(Scope::Archive) => {
+            Err(message(labels.whole_archive_file))
+        }
         Some(manifest) => Ok(Opened::Database(manifest)),
         None => match read_archive(archive, labels)? {
             Archive::Team { team, id } => Ok(Opened::LegacyTeam { team, id }),

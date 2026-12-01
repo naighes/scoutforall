@@ -10,7 +10,7 @@ mod tests {
         providers::sqlite::{
             Database,
             archive::{self, Contacts, Kind, MANIFEST, Scope, WHOLE_FORMAT, manifest, zip_files},
-            archive_assets,
+            archive_assets, legacy_archive,
             whole_archive::{Contents, PREFERENCES, check, contents, export, import},
         },
         shapes::enums::LanguageEnum,
@@ -491,6 +491,36 @@ mod tests {
             Err(AppError::IO(IOError::DatabaseNewer { .. }))
         ));
         assert!(folders(data.path()).is_empty());
+    }
+
+    #[test]
+    fn the_file_of_another_export_is_told_apart() {
+        let team = archive::export(
+            &archive(),
+            archive::Subject::Team(Uuid::parse_str(&id(1)).unwrap()),
+            now(),
+        )
+        .unwrap();
+        let said = |result: Result<(), AppError>| match result {
+            Err(AppError::IO(IOError::Msg(why))) => why,
+            other => panic!("not refused: {other:?}"),
+        };
+        let labels = english().labels();
+        assert_eq!(
+            said(check(&team, &english()).map(drop)),
+            labels.partial_archive_file
+        );
+        // one of a version before the database
+        let old = include_bytes!("fixtures/45a589d5-004a-4a50-99f5-6d78fd052a3c.zip");
+        assert_eq!(
+            said(check(old, &english()).map(drop)),
+            labels.partial_archive_file
+        );
+        let here = Database::new(crate::db::open_in_memory().unwrap());
+        assert_eq!(
+            said(legacy_archive::open(&here, &exportable(json!({})), labels).map(drop)),
+            labels.whole_archive_file
+        );
     }
 
     #[test]

@@ -21,6 +21,7 @@ use scout4all_core::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
 };
@@ -482,6 +483,28 @@ impl Scout4All {
         video_copy::copy(self.archive_folder(), source, name, free, proceed)
     }
 
+    /// The files of `folder` (not of its folders) as candidates to find
+    /// missing videos again, for the apps written in Rust.
+    pub fn video_candidates(&self, folder: &Path) -> Result<Vec<NewVideoFile>, MobileError> {
+        let archive = self.archive_folder();
+        Ok(std::fs::read_dir(folder)
+            .map_err(|e| MobileError::Failed {
+                reason: e.to_string(),
+            })?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file())
+            .filter_map(|path| {
+                // a name that isn't text couldn't be saved
+                path.to_str()?;
+                Some(NewVideoFile {
+                    name: path.file_name()?.to_str()?.to_string(),
+                    path: video::stored_path(archive, &path),
+                })
+            })
+            .collect())
+    }
+
     /// The logos of the teams of the match, as the team of `the_match`
     /// sees them (of the side B, its own first).
     pub fn video_logos(&self, the_match: &MatchEntry) -> Result<VideoLogos, MobileError> {
@@ -494,55 +517,80 @@ impl Scout4All {
     }
 }
 
+/// A missing file to find again: the saved path, how it may be named, and
+/// the files it can't be (the ones its matches have already).
+pub(crate) struct Sought<'a> {
+    pub path: &'a str,
+    /// as the user knows it
+    pub names: Vec<&'a str>,
+    pub taken: HashSet<&'a str>,
+}
+
+/// The file among `candidates` of each of `sought`: the one named as the
+/// end of the path, which a file moved keeps (`a (2).mp4` of a copy), or
+/// else as the user knows it. One wanted by two missing files, or two with
+/// the same name, are left.
+pub(crate) fn found_by_name<'a>(
+    sought: &[Option<Sought>],
+    candidates: &'a [NewVideoFile],
+) -> Vec<Option<&'a NewVideoFile>> {
+    let named = |sought: &Sought, name: &str| match candidates
+        .iter()
+        .filter(|c| c.name == name && !sought.taken.contains(c.path.as_str()))
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        [] => None,
+        [one] => Some(Some(*one)),
+        _ => Some(None),
+    };
+    let wanted: Vec<Option<&NewVideoFile>> = sought
+        .iter()
+        .map(|sought| {
+            sought.as_ref().and_then(|s| {
+                std::iter::once(file_name(s.path).as_str())
+                    .chain(s.names.iter().copied())
+                    .find_map(|name| named(s, name))
+                    .flatten()
+            })
+        })
+        .collect();
+    wanted
+        .iter()
+        .map(|found| {
+            found.filter(|c| wanted.iter().flatten().filter(|o| o.path == c.path).count() == 1)
+        })
+        .collect()
+}
+
 /// `files` with the ones saved as one of `missing` pointing to their file
-/// among `candidates`: the one named as the end of the path, which a file
-/// moved keeps (`a (2).mp4` of a copy), or else as the user knows it. The
-/// files the video has already are not candidates; one wanted by two
-/// missing files, or two with the same name, are left.
+/// among `candidates` (`found_by_name`), none of them a file of the video
+/// already.
 fn relinked(
     files: &[VideoFile],
     missing: &[String],
     candidates: &[NewVideoFile],
 ) -> Vec<VideoFile> {
-    let free: Vec<&NewVideoFile> = candidates
-        .iter()
-        .filter(|c| !files.iter().any(|f| f.path == c.path))
-        .collect();
-    let named = |name: &str| match free
-        .iter()
-        .filter(|c| c.name == name)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        [] => None,
-        [one] => Some(Some(**one)),
-        _ => Some(None),
-    };
-    let wanted: Vec<Option<&NewVideoFile>> = files
+    let sought: Vec<Option<Sought>> = files
         .iter()
         .map(|f| {
-            missing
-                .contains(&f.path)
-                .then(|| {
-                    named(&file_name(&f.path))
-                        .or_else(|| f.name.as_deref().and_then(named))
-                        .flatten()
-                })
-                .flatten()
+            missing.contains(&f.path).then(|| Sought {
+                path: &f.path,
+                names: f.name.as_deref().into_iter().collect(),
+                taken: files.iter().map(|f| f.path.as_str()).collect(),
+            })
         })
         .collect();
     files
         .iter()
-        .zip(&wanted)
+        .zip(found_by_name(&sought, candidates))
         .map(|(f, found)| match found {
-            Some(c) if wanted.iter().flatten().filter(|o| o.path == c.path).count() == 1 => {
-                VideoFile {
-                    path: c.path.clone(),
-                    name: f.name.clone().or_else(|| Some(c.name.clone())),
-                    ..f.clone()
-                }
-            }
-            _ => f.clone(),
+            Some(c) => VideoFile {
+                path: c.path.clone(),
+                name: f.name.clone().or_else(|| Some(c.name.clone())),
+                ..f.clone()
+            },
+            None => f.clone(),
         })
         .collect()
 }
@@ -551,24 +599,7 @@ impl VideoReview {
     /// Looks in `folder` (not in its folders) for the missing files of the
     /// match, for the apps written in Rust (`relink`).
     pub fn relink_in(&self, folder: &Path) -> Result<Relinked, MobileError> {
-        let failed = |e: std::io::Error| MobileError::Failed {
-            reason: e.to_string(),
-        };
-        let archive = self.core.archive_folder();
-        let candidates = std::fs::read_dir(folder)
-            .map_err(failed)?
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .filter(|path| path.is_file())
-            .filter_map(|path| {
-                // a name that isn't text couldn't be saved
-                path.to_str()?;
-                Some(NewVideoFile {
-                    name: path.file_name()?.to_str()?.to_string(),
-                    path: video::stored_path(archive, &path),
-                })
-            })
-            .collect();
+        let candidates = self.core.video_candidates(folder)?;
         let missing = self.missing_files().into_iter().map(|f| f.path).collect();
         self.relink(missing, candidates)
     }

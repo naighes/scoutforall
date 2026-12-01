@@ -27,7 +27,7 @@
 use crate::{
     db::{self, MIGRATIONS},
     errors::{AppError, IOError},
-    legacy::migrate::unzip,
+    legacy::{archive::read_archive, migrate::unzip},
     local_archives::{self, LocalArchive, LocalArchiveError},
     localization::{Labels, Language},
     providers::sqlite::{
@@ -191,7 +191,8 @@ pub struct Staged {
 }
 
 /// The whole archive in the zip `archive`, checked: nothing is written.
-/// Not valid when it's not the export of a whole archive, or a row or a
+/// Not valid when it's not the export of a whole archive (said apart when
+/// it's a team, a match or a training), or a row or a
 /// match of it isn't; newer when this version of the app can't read it.
 pub fn check(archive: &[u8], language: &Language) -> Result<Staged, AppError> {
     let labels = language.labels();
@@ -202,8 +203,13 @@ pub fn check(archive: &[u8], language: &Language) -> Result<Staged, AppError> {
             .find(|(file, _)| file == name)
             .map(|(_, data)| data)
     };
+    let partial = || AppError::IO(IOError::Msg(labels.partial_archive_file.to_string()));
     let manifest: Manifest = file(MANIFEST)
-        .ok_or_else(|| invalid(labels, MANIFEST))
+        // without, one of a version before the database, if anything
+        .ok_or_else(|| match read_archive(archive, labels) {
+            Ok(_) => partial(),
+            Err(_) => invalid(labels, MANIFEST),
+        })
         .and_then(|data| serde_json::from_slice(data).map_err(|e| invalid(labels, e)))?;
     let schema = readable(&manifest, labels)?;
     let preferences: Map<String, Json> = file(PREFERENCES)
@@ -228,6 +234,10 @@ fn readable(manifest: &Manifest, labels: &Labels) -> Result<usize, AppError> {
     match (manifest.format, manifest.schema, manifest.scope) {
         (format, _, _) if format > WHOLE_FORMAT => Err(newer(i64::from(format))),
         (_, schema, _) if schema > known => Err(newer(schema)),
+        // the export of a team, a match or a training
+        (format, _, None) if format < WHOLE_FORMAT => Err(AppError::IO(IOError::Msg(
+            labels.partial_archive_file.to_string(),
+        ))),
         (WHOLE_FORMAT, schema, Some(Scope::Archive)) if schema >= 1 => {
             usize::try_from(schema).map_err(|e| invalid(labels, e))
         }

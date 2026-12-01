@@ -64,7 +64,7 @@ class ImportTest {
     @Test
     fun whatWentWrongStartsWithACapitalLetter() {
         open("not a zip".toByteArray()).use {
-            val raw = "the file is not the archive of a team or a match"
+            val raw = "the file is not a Scout4All archive, or it is damaged"
             assertEquals(raw.first().lowercaseChar(), raw.first())
             rule.waitForText(raw.replaceFirstChar { it.uppercaseChar() })
         }

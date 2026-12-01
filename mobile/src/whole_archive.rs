@@ -1,0 +1,172 @@
+//! The whole archive open exported, and one exported imported as a new
+//! archive (`whole_archive` in the core). The video files stay out; after
+//! importing they're found again with `relink`.
+
+use crate::{ExportedArchive, MobileError, Scout4All, clock::ClockExt, count_of};
+use scout4all_core::logging::logger::log_error;
+use scout4all_core::providers::sqlite::{archive::Contacts, whole_archive};
+use serde_json::Map;
+
+/// What the archive open holds, to tell before exporting it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LocalArchiveContents {
+    pub teams: u32,
+    /// in a team or not
+    pub persons: u32,
+    pub matches: u32,
+    /// the sessions of the training
+    pub sessions: u32,
+    /// the files of video the matches are linked to, each counted once:
+    /// the files themselves stay out of the export
+    pub videos: u32,
+    /// those of them held by the archive, to be kept apart
+    pub videos_inside: u32,
+}
+
+#[uniffi::export]
+impl Scout4All {
+    pub fn local_archive_contents(&self) -> Result<LocalArchiveContents, MobileError> {
+        let held = whole_archive::contents(&self.db, self.archive_folder())?;
+        Ok(LocalArchiveContents {
+            teams: count_of(held.teams),
+            persons: count_of(held.persons),
+            matches: count_of(held.matches),
+            sessions: count_of(held.sessions),
+            videos: count_of(held.videos),
+            videos_inside: count_of(held.videos_inside),
+        })
+    }
+
+    /// The whole archive open, with the contacts if chosen
+    /// (`archive_contacts`).
+    pub fn export_local_archive(&self) -> Result<ExportedArchive, MobileError> {
+        let name = self
+            .local_archives()?
+            .into_iter()
+            .find(|archive| archive.open)
+            .map(|archive| archive.name)
+            .unwrap_or_default();
+        let contacts = match self.archive_contacts() {
+            true => Contacts::Included,
+            false => Contacts::Left,
+        };
+        // unreadable, only the preferences are lost
+        let settings = self.archive_settings().unwrap_or_else(|e| {
+            log_error(&format!("could not read the settings of the archive: {e}"));
+            Map::new()
+        });
+        let bytes = whole_archive::export(
+            &self.db,
+            self.archive_folder(),
+            &settings,
+            contacts,
+            self.clock.utc(),
+        )?;
+        Ok(ExportedArchive {
+            file_name: file_name(&name, &self.clock.today().format("%Y-%m-%d").to_string()),
+            bytes,
+        })
+    }
+
+    /// An error when the file isn't a whole archive that can be imported,
+    /// told before asking for the name: nothing is written.
+    pub fn check_local_archive(&self, bytes: Vec<u8>) -> Result<(), MobileError> {
+        whole_archive::check(&bytes, &self.language)?;
+        Ok(())
+    }
+
+    /// A new archive named `name`, as `create_local_archive`, with what
+    /// the file holds: its id, not yet chosen.
+    pub fn import_local_archive(
+        &self,
+        bytes: Vec<u8>,
+        name: String,
+    ) -> Result<String, MobileError> {
+        self.runtime
+            .block_on(whole_archive::import(
+                &*self.store,
+                &self.data_dir,
+                &bytes,
+                &name,
+                &self.language,
+            ))
+            .map(|archive| archive.id.to_string())
+            .map_err(|e| self.archive_failed(e))
+    }
+}
+
+/// The name of the file of the archive `name` exported on `day`, without
+/// what a file system wouldn't take.
+fn file_name(name: &str, day: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    format!("scout4all-{name}-{day}.zip")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::video::tests::imported;
+
+    /// Exported, checked and imported as a new archive; a file of a match
+    /// is told apart, on both sides.
+    #[test]
+    fn an_archive_exported_and_imported() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let held = app.local_archive_contents().unwrap();
+        assert_eq!((held.matches, held.videos), (1, 0));
+
+        let exported = app.export_local_archive().unwrap();
+        assert_eq!(exported.file_name, "scout4all-Main archive-2026-11-26.zip");
+        app.check_local_archive(exported.bytes.clone()).unwrap();
+        let taken = app.import_local_archive(exported.bytes.clone(), "main archive".into());
+        assert!(matches!(taken, Err(MobileError::InvalidArchiveName { .. })));
+        let id = app
+            .import_local_archive(exported.bytes.clone(), "Season".into())
+            .unwrap();
+        let listed = app.local_archives().unwrap();
+        assert!(listed.iter().any(|a| a.id.as_ref() == Some(&id) && !a.open));
+
+        let labels = app.language.labels();
+        let reason = |e: Result<(), MobileError>| e.unwrap_err().to_string();
+        let one = app.export_match(team.clone(), m).unwrap().bytes;
+        assert_eq!(
+            reason(app.check_local_archive(one.clone())),
+            labels.partial_archive_file
+        );
+        assert_eq!(
+            reason(app.import_local_archive(one, "Other".into()).map(drop)),
+            labels.partial_archive_file
+        );
+        assert_eq!(
+            reason(
+                app.preview_archive(exported.bytes.clone(), None, None)
+                    .map(drop)
+            ),
+            labels.whole_archive_file
+        );
+        assert_eq!(
+            reason(app.import_team(exported.bytes.clone(), None).map(drop)),
+            labels.whole_archive_file
+        );
+        assert_eq!(
+            reason(app.import_match(exported.bytes, team).map(drop)),
+            labels.whole_archive_file
+        );
+    }
+
+    #[test]
+    fn the_name_of_the_file_fits_a_file_system() {
+        assert_eq!(
+            file_name("U16 / B: \"x\"", "2026-11-26"),
+            "scout4all-U16 - B- -x--2026-11-26.zip"
+        );
+    }
+}

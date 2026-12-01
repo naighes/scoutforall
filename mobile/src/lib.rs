@@ -135,6 +135,7 @@ uniffi::setup_scaffolding!();
 mod analysis;
 pub mod clock;
 pub mod collect;
+pub mod relink;
 pub mod sender;
 pub use analysis::*;
 pub mod strip;
@@ -142,6 +143,7 @@ pub mod training;
 pub mod venues;
 pub mod video;
 pub mod video_removal;
+pub mod whole_archive;
 
 // the types of the core the app sees as they are
 
@@ -6672,6 +6674,12 @@ impl Scout4All {
 
     /// The settings, the defaults when missing: those of the user, with
     /// those of the open archive.
+    /// The `config.json` of the folder of the archive open.
+    pub(crate) fn archive_settings(&self) -> Result<Map<String, Value>, MobileError> {
+        let store = self.archive.as_ref().map_or(&self.store, |a| &a.store);
+        self.read_map(&**store)
+    }
+
     fn read_config(&self) -> Result<AppConfig, MobileError> {
         match &self.archive {
             None => match self.runtime.block_on(self.store.read(CONFIG))? {
