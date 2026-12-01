@@ -5,8 +5,10 @@
 use {
     crate::{
         archive_export::{self, ArchiveExport},
+        archive_import::{self, ArchiveImport},
         collect::Collect,
         form::{self, Field, Form},
+        general::Scroll,
         live::space,
         strings::Strings,
         theme::{self, Colors, SIZE_BODY, SIZE_SMALL},
@@ -48,7 +50,10 @@ pub enum Message {
     /// the open archive exported: what goes in the file, to confirm
     Export,
     ExportAnswer(archive_export::Answer),
-    /// how far the copies, or the export, are
+    /// a whole archive to import: its file to choose
+    Import,
+    ImportAnswer(archive_import::Answer),
+    /// how far the copies, the export or the import are
     Tick,
 }
 
@@ -59,6 +64,8 @@ pub enum Outcome {
     Close,
     /// the app to work on this archive, none for the default one
     Choose(Option<String>),
+    /// the file of a whole archive to choose
+    PickArchive,
     /// the file of the open archive made: to share, or to save
     Exported {
         file: ExportedArchive,
@@ -119,6 +126,7 @@ pub struct ArchiveList {
     deletion: Option<Deletion>,
     collect: Option<Collect>,
     export: Option<ArchiveExport>,
+    import: Option<ArchiveImport>,
     /// why the videos can't be collected now
     held: Option<&'static str>,
     /// matches point to copies made here: what's open has the paths of
@@ -137,6 +145,7 @@ impl ArchiveList {
             deletion: None,
             collect: None,
             export: None,
+            import: None,
             held: None,
             repointed: false,
             error: None,
@@ -158,24 +167,29 @@ impl ArchiveList {
 
     /// A name being written: it takes all the keys, Tab too.
     pub fn editing(&self) -> bool {
-        self.editor.is_some()
+        self.editor.is_some() || self.import.as_ref().is_some_and(ArchiveImport::naming)
     }
 
-    /// A deletion or an export asked, or the videos being collected: Tab
-    /// does nothing.
+    /// A deletion, an export or an import asked, or the videos being
+    /// collected: Tab does nothing.
     pub fn confirming(&self) -> bool {
-        self.deletion.is_some() || self.collect.is_some() || self.export.is_some()
+        self.deletion.is_some()
+            || self.collect.is_some()
+            || self.export.is_some()
+            || self.import.is_some()
     }
 
-    /// The videos being copied or the archive being exported: not to be
-    /// left behind. Which, in words.
+    /// The videos being copied or an archive being exported or imported:
+    /// not to be left behind. Which, in words.
     pub fn busy(&self, s: &Strings) -> Option<&'static str> {
         let collecting = self.collect.as_ref().is_some_and(Collect::running);
         let exporting = self.export.as_ref().is_some_and(ArchiveExport::running);
-        match (collecting, exporting) {
-            (true, _) => Some(s.copy_in_progress),
-            (false, true) => Some(s.export_in_progress),
-            (false, false) => None,
+        let importing = self.import.as_ref().is_some_and(ArchiveImport::running);
+        match (collecting, exporting, importing) {
+            (true, _, _) => Some(s.copy_in_progress),
+            (false, true, _) => Some(s.export_in_progress),
+            (false, false, true) => Some(s.import_in_progress),
+            (false, false, false) => None,
         }
     }
 
@@ -185,12 +199,14 @@ impl ArchiveList {
         self.held = why;
     }
 
-    /// The name left as it was, nothing deleted, collected or exported.
+    /// The name left as it was, nothing deleted, collected, exported or
+    /// imported.
     pub fn leave(&mut self) {
         self.editor = None;
         self.deletion = None;
         self.collect.take_if(|c| !c.running());
         self.export.take_if(|e| !e.running());
+        self.import.take_if(|i| !i.running());
     }
 
     /// The language changed: the names the app gives, in its words.
@@ -202,7 +218,49 @@ impl ArchiveList {
     pub fn focus_id(&self) -> Option<Id> {
         let editor = self.editor.as_ref().map(|editor| &editor.form);
         let deletion = self.deletion.as_ref().map(|deletion| &deletion.form);
-        editor.or(deletion).map(Form::focus_id)
+        let import = self.import.as_ref().and_then(ArchiveImport::focus_id);
+        editor.or(deletion).map(Form::focus_id).or(import)
+    }
+
+    /// What a key asks of the terms of an import.
+    pub fn take_scroll(&mut self) -> Option<Scroll> {
+        self.import.as_mut().and_then(ArchiveImport::take_scroll)
+    }
+
+    /// The file chosen to import: not while something else is being asked.
+    pub fn picked(&mut self, s: &Strings, bytes: Arc<Vec<u8>>) {
+        if self.editing() || self.confirming() {
+            return;
+        }
+        match ArchiveImport::check(&self.core, s, bytes) {
+            Ok(import) => self.import = Some(import),
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// The import over: the new archive listed and selected, not opened.
+    fn import_over(&mut self, done: Option<archive_import::Done>) {
+        match done {
+            None => {}
+            Some(archive_import::Done::Imported(id)) => {
+                self.import = None;
+                self.reload();
+                self.select(&id);
+            }
+            Some(archive_import::Done::Over(why)) => {
+                self.import = None;
+                self.error = why;
+            }
+        }
+    }
+
+    /// The row of the archive `id`.
+    fn select(&mut self, id: &str) {
+        self.selected = self
+            .listed
+            .iter()
+            .position(|a| a.id.as_deref() == Some(id))
+            .unwrap_or(0);
     }
 
     fn choose(&mut self, index: usize) -> Outcome {
@@ -301,6 +359,8 @@ impl ArchiveList {
         if let Some(collect) = &mut self.collect {
             self.repointed |= collect.finished();
         }
+        let imported = self.import.as_mut().and_then(|i| i.tick(&self.core));
+        self.import_over(imported);
         match self.export.as_mut().and_then(ArchiveExport::finished) {
             Some((made, share)) => {
                 self.export = None;
@@ -357,11 +417,7 @@ impl ArchiveList {
             Ok(id) => {
                 self.editor = None;
                 self.reload();
-                self.selected = self
-                    .listed
-                    .iter()
-                    .position(|a| a.id.as_ref() == Some(&id))
-                    .unwrap_or(0);
+                self.select(&id);
             }
             Err(MobileError::InvalidArchiveName { reason }) => editor.form.reject(NAME, reason),
             Err(e) => editor.form.fail(e.to_string()),
@@ -385,6 +441,18 @@ impl ArchiveList {
     }
 
     pub fn update(&mut self, s: &Strings, message: Message) -> Outcome {
+        // an import takes only its answers
+        if let Some(import) = &mut self.import {
+            return match message {
+                Message::ImportAnswer(answer) => {
+                    let done = import.answer(&self.core, answer);
+                    self.import_over(done);
+                    Outcome::Stay
+                }
+                Message::Tick => self.tick(),
+                _ => Outcome::Stay,
+            };
+        }
         // the export asked takes only its answers
         if self.export.is_some() {
             return match message {
@@ -442,6 +510,7 @@ impl ArchiveList {
                 self.ask_export();
                 Outcome::Stay
             }
+            (Message::Import, None) => Outcome::PickArchive,
             (Message::Delete(i), None) => {
                 self.ask_deletion(s, i);
                 Outcome::Stay
@@ -451,6 +520,11 @@ impl ArchiveList {
     }
 
     pub fn key(&mut self, s: &Strings, ck: KeyCombination) -> Outcome {
+        if let Some(import) = &mut self.import {
+            let done = import.key(&self.core, ck);
+            self.import_over(done);
+            return Outcome::Stay;
+        }
         if let Some(editor) = &mut self.editor {
             let outcome = editor.form.key(ck);
             self.form_outcome(outcome);
@@ -487,6 +561,7 @@ impl ArchiveList {
             }
             k if k == key!(enter) => return self.choose(self.selected),
             k if k == key!(n) => self.create(s),
+            k if k == key!(i) => return Outcome::PickArchive,
             k if k == key!(e) => self.rename(s, self.selected),
             k if k == key!(v) => self.ask_collect(),
             k if k == key!(x) => self.ask_export(),
@@ -497,6 +572,9 @@ impl ArchiveList {
     }
 
     pub fn hints(&self, s: &Strings) -> Vec<(String, String)> {
+        if let Some(import) = &self.import {
+            return import.hints(s);
+        }
         if let Some(editor) = &self.editor {
             return editor.form.on_field(s, Form::hints(s));
         }
@@ -535,6 +613,7 @@ impl ArchiveList {
             ("↑ ↓", ""),
             ("Enter", s.open),
             ("n", s.new_archive),
+            ("i", s.import_local_archive),
             ("e", s.rename_archive),
             ("⌫", s.delete_archive),
             // of the open one, whatever the row
@@ -551,6 +630,9 @@ impl ArchiveList {
     }
 
     pub fn view<'a>(&'a self, s: &'static Strings, c: Colors) -> Element<'a, Message> {
+        if let Some(import) = &self.import {
+            return import.view(s, c).map(Message::ImportAnswer);
+        }
         if let Some(editor) = &self.editor {
             return editor.form.view(s, c, Message::Form, None);
         }
@@ -650,7 +732,10 @@ impl ArchiveList {
         container(
             container(ui::panel_with(
                 s.archives_page,
-                vec![ui::pill(s.new_archive, false, Some(Message::New), c)],
+                vec![
+                    ui::pill(s.new_archive, false, Some(Message::New), c),
+                    ui::pill(s.import_local_archive, false, Some(Message::Import), c),
+                ],
                 container(list).height(Length::Fill),
                 c,
             ))
@@ -863,8 +948,8 @@ mod tests {
         assert_eq!(list.error, None);
     }
 
-    /// The list ticked until the copies are over.
-    fn collected(list: &mut ArchiveList, s: &Strings) {
+    /// The list ticked until what's being done is over.
+    fn done(list: &mut ArchiveList, s: &Strings) {
         for _ in 0..1000 {
             if !collecting(list) {
                 return;
@@ -872,7 +957,81 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
             list.update(s, Message::Tick);
         }
-        panic!("still copying");
+        panic!("still going");
+    }
+
+    /// Checked, the terms shown again, then the name written: refused, told
+    /// under it; the new archive selected, not opened.
+    #[test]
+    fn a_whole_archive_imported_with_a_new_name() {
+        let s = strings(LanguageEnum::It);
+        let main = labels(LanguageEnum::It).main_archive;
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = with_videos(&dir, &[&dir.path().join("lost.mp4")]);
+        let file = Arc::new(list.core.export_local_archive().unwrap().bytes);
+        let accepted = list.core.analytics_enabled();
+
+        assert_eq!(list.key(s, key!(i)), Outcome::PickArchive);
+        assert_eq!(list.update(s, Message::Import), Outcome::PickArchive);
+        list.picked(s, file.clone());
+        assert_eq!(list.busy(s), Some(s.import_in_progress));
+        list.leave();
+        assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
+        assert!(collecting(&list), "not left behind");
+        done(&mut list, s);
+
+        // the terms: Esc leaves everything as it was
+        assert!(list.confirming() && !list.editing());
+        assert!(list.hints(s).iter().any(|(_, what)| what == s.accept_terms));
+        list.key(s, key!(down));
+        assert!(list.take_scroll().is_some());
+        list.key(s, BACK_KEY);
+        assert!(!list.confirming());
+        assert_eq!((list.listed.len(), &list.error), (1, &None));
+
+        list.picked(s, file);
+        done(&mut list, s);
+        list.key(s, key!(enter));
+        assert!(list.editing() && list.focus_id().is_some());
+        // nothing else while it's asked
+        list.update(s, Message::Delete(0));
+        assert_eq!(list.update(s, Message::Choose(0)), Outcome::Stay);
+        // the name written in the form of the import
+        let message = |text: &str| {
+            Message::ImportAnswer(archive_import::Answer::Form(form::Message::Input(
+                0,
+                text.into(),
+            )))
+        };
+        list.update(s, message(main));
+        list.key(s, key!(enter));
+        done(&mut list, s);
+        assert!(list.editing(), "{:?}", list.error);
+        assert_eq!(list.listed.len(), 1);
+
+        list.update(s, message("Stagione"));
+        list.key(s, key!(enter));
+        done(&mut list, s);
+        assert!(!list.confirming());
+        assert_eq!(list.error, None);
+        assert_eq!(names(&list), [main, "Stagione"]);
+        assert_eq!(list.selected, 1);
+        assert!(!list.listed[1].open);
+        assert_eq!(list.core.analytics_enabled(), accepted);
+    }
+
+    /// A file that isn't a whole archive refused before the terms.
+    #[test]
+    fn a_file_not_of_a_whole_archive_refused() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = list(&dir);
+
+        list.picked(s, Arc::new(b"not a zip".to_vec()));
+        done(&mut list, s);
+        assert!(!list.confirming());
+        assert!(list.error.is_some());
+        assert_eq!(list.listed.len(), 1);
     }
 
     /// A match of the default archive with a video outside it, and one
@@ -924,7 +1083,7 @@ mod tests {
         assert!(collecting(&list));
         list.leave();
         assert!(collecting(&list), "not left behind");
-        collected(&mut list, s);
+        done(&mut list, s);
         assert!(list.repointed);
         assert_eq!(std::fs::read(&copy).unwrap(), b"video");
         assert!(original.exists());

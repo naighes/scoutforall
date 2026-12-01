@@ -64,6 +64,8 @@ pub enum Outcome {
     Close,
     /// the app to work on this archive, none for the default one
     Archive(Option<String>),
+    /// the file of a whole archive to choose
+    PickArchive,
     /// the file of the open archive, to share or to save
     Exported {
         file: ExportedArchive,
@@ -76,6 +78,7 @@ fn archived(outcome: archive_list::Outcome) -> Outcome {
         archive_list::Outcome::Stay => Outcome::Stay,
         archive_list::Outcome::Close => Outcome::Close,
         archive_list::Outcome::Choose(archive) => Outcome::Archive(archive),
+        archive_list::Outcome::PickArchive => Outcome::PickArchive,
         archive_list::Outcome::Exported { file, share } => Outcome::Exported { file, share },
     }
 }
@@ -204,6 +207,14 @@ impl SettingsScreen {
             waiting: false,
             refused: None,
             error: None,
+        }
+    }
+
+    /// The file of a whole archive chosen: dropped if its page was left
+    /// meanwhile.
+    pub fn picked_archive(&mut self, s: &Strings, bytes: std::sync::Arc<Vec<u8>>) {
+        if self.page == Page::Archives {
+            self.archives.picked(s, bytes);
         }
     }
 

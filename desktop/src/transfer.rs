@@ -250,14 +250,21 @@ pub async fn save_to(name: String) -> Option<PathBuf> {
 /// The file to import: an archive or a DataVolley file, from the home as
 /// from a team.
 pub async fn pick(filter: &'static str) -> Option<Picked> {
-    let file = rfd::AsyncFileDialog::new()
-        .add_filter(filter, &["zip", "dvw", "DVW"])
-        .pick_file()
-        .await?;
+    read(rfd::AsyncFileDialog::new().add_filter(filter, &["zip", "dvw", "DVW"])).await
+}
+
+/// The file chosen with `dialog`, read.
+async fn read(dialog: rfd::AsyncFileDialog) -> Option<Picked> {
+    let file = dialog.pick_file().await?;
     Some(Picked {
         name: file.file_name(),
         bytes: Arc::new(file.read().await),
     })
+}
+
+/// The file of a whole archive to import: a zip only.
+pub async fn pick_archive(filter: &'static str) -> Option<Picked> {
+    read(rfd::AsyncFileDialog::new().add_filter(filter, &["zip"])).await
 }
 
 #[derive(Debug, Clone)]

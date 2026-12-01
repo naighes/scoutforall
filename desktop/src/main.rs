@@ -9,6 +9,7 @@
 
 mod agenda;
 mod archive_export;
+mod archive_import;
 mod archive_list;
 mod calendar;
 mod charts;
@@ -355,6 +356,8 @@ enum Message {
     Exported(Option<PathBuf>, transfer::Content),
     /// the file chosen (none: none) to import into the team, if given
     Picked(Option<String>, Option<transfer::Picked>),
+    /// the file of a whole archive chosen, from the page of the archives
+    ArchivePicked(Option<transfer::Picked>),
     Importing(transfer::Message),
     Sharing(transfer::ShareMessage),
     /// the sheet of the system shown, or why not
@@ -1065,7 +1068,7 @@ impl App {
     }
 
     /// What's being done from the settings, not to be left behind: the
-    /// videos collected, the archive exported.
+    /// videos collected, an archive exported or imported.
     fn busy(&self) -> Option<&'static str> {
         self.settings
             .as_ref()
@@ -1233,9 +1236,10 @@ impl App {
         let handled = Task::batch([handled, self.video_window(), self.preview_window()]);
         // the terms or the licenses read, scrolled by the keys
         let reading = terms_scroll.or_else(|| {
-            self.settings
-                .as_mut()
-                .and_then(|settings| settings.general.take_scroll())
+            self.settings.as_mut().and_then(|settings| {
+                let read = settings.general.take_scroll();
+                read.or_else(|| settings.archives.take_scroll())
+            })
         });
         let handled = match reading {
             Some(scroll) => Task::batch([handled, general::scrolled(scroll)]),
@@ -1594,6 +1598,12 @@ impl App {
                 return Task::none();
             }
             Message::Picked(_, None) => return Task::none(),
+            Message::ArchivePicked(picked) => {
+                if let (Some(settings), Some(picked)) = (&mut self.settings, picked) {
+                    settings.picked_archive(s, picked.bytes);
+                }
+                return Task::none();
+            }
             Message::Shared(Err(e)) => {
                 self.error = Some(e);
                 return Task::none();
@@ -1666,6 +1676,9 @@ impl App {
             Some(settings::Outcome::Stay) => return self.follow_language(),
             Some(settings::Outcome::Archive(archive)) => {
                 return Task::done(Message::ChangeArchive(archive));
+            }
+            Some(settings::Outcome::PickArchive) => {
+                return Task::perform(transfer::pick_archive(s.archives), Message::ArchivePicked);
             }
             Some(settings::Outcome::Exported { file, share }) => {
                 return self.archive_exported(file, share);
