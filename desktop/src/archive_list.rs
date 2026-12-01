@@ -1369,8 +1369,14 @@ mod tests {
         // Esc asks
         list.key(s, BACK_KEY);
         assert!(collecting(&list) && asking(&list));
-        assert!(list.hints(s).contains(&("Enter".into(), s.stop_copy.into())));
-        assert!(list.hints(s).contains(&("Esc".into(), s.keep_copying.into())));
+        assert!(
+            list.hints(s)
+                .contains(&("Enter".into(), s.stop_copy.into()))
+        );
+        assert!(
+            list.hints(s)
+                .contains(&("Esc".into(), s.keep_copying.into()))
+        );
         // Esc again goes on, the button of the dialog asks too
         list.key(s, BACK_KEY);
         assert!(!asking(&list));
@@ -1468,7 +1474,10 @@ mod tests {
         assert!(told.contains(&found), "{told}");
         // it says which match the file is of, not only its name
         let before = s.relink_left.split("{1}").next().unwrap_or_default();
-        assert!(told.contains(&format!("{before}lost.mp4 — Home – Visiting (")), "{told}");
+        assert!(
+            told.contains(&format!("{before}lost.mp4 — Home – Visiting (")),
+            "{told}"
+        );
         // Esc leaves everything as it was
         assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
         assert!(!list.confirming() && !list.repointed);

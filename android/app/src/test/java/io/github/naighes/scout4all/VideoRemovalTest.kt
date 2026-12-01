@@ -191,7 +191,7 @@ class VideoRemovalTest {
     fun aFileTakenOffDeletedAfterTheWarning() {
         val (file, team, match) = fileTakenOff()
         rule.onNodeWithText(app.getString(R.string.video_delete_file_too, "").substringBefore(" ("), substring = true).performClick()
-        touch(R.string.video_remove_yes)
+        touch(R.string.delete)
         rule.waitForText(string(R.string.video_deletion_title))
         assertEquals(1, files(team, match))
         touch(R.string.video_delete_yes)

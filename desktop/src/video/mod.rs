@@ -2130,7 +2130,7 @@ impl VideoScreen {
         if let Some((_, removal)) = &self.removing {
             let yes = match removal.warned {
                 true => s.video_delete_yes,
-                false => s.remove,
+                false => video_removal::file_yes(removal, s),
             };
             return video_removal::hints(removal, s)
                 .into_iter()

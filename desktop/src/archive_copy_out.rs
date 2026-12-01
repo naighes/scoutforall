@@ -372,9 +372,7 @@ impl CopyOut {
                 };
                 column![banners(self.said(s), c), answers]
             }
-            CopyOut::Running(job) if job.asking => {
-                stop_asked(s, c, Answer::Stop, Answer::Keep)
-            }
+            CopyOut::Running(job) if job.asking => stop_asked(s, c, Answer::Stop, Answer::Keep),
             CopyOut::Running(job) => {
                 let (file, count, percent) = job.progress();
                 column![

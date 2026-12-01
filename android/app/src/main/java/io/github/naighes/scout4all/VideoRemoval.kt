@@ -239,7 +239,7 @@ internal fun FileRemovalDialog(file: RemovableVideo, onRemove: (delete: Boolean)
         },
         confirmButton = {
             Button(onClick = { if (also) warned = true else onRemove(false) }) {
-                Text(stringResource(R.string.video_remove_yes))
+                Text(stringResource(if (also) R.string.delete else R.string.video_remove_yes))
             }
         },
         dismissButton = {

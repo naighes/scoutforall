@@ -243,6 +243,15 @@ pub fn hints(removal: &Removal, s: &Strings) -> Vec<(String, String)> {
     .collect()
 }
 
+/// What the answer of the question on a file is called: delete only when
+/// the file goes, otherwise it is only taken off the match.
+pub fn file_yes<'a>(removal: &Removal, s: &'a Strings) -> &'a str {
+    match removal.also {
+        true => s.delete,
+        false => s.video_take_off,
+    }
+}
+
 /// The question on a file the archive holds taken off a match: whether to
 /// delete it too, then the second warning on it.
 pub fn file_question<'a, M: Clone + 'a>(
@@ -273,7 +282,7 @@ pub fn file_question<'a, M: Clone + 'a>(
                 Some((theme::icons::CLOSE, s.cancel, on_no)),
                 vec![],
                 theme::icons::CLOSE,
-                s.remove,
+                file_yes(removal, s),
                 Some(on_yes),
                 c,
             ),
@@ -409,6 +418,25 @@ mod tests {
                 opponent: "Polonia".into(),
                 day: "2026-11-26".into(),
             }],
+        }
+    }
+
+    /// The answer says delete only when the file goes, in every language.
+    #[test]
+    fn the_answer_says_delete_only_when_the_file_goes() {
+        for language in [
+            LanguageEnum::En,
+            LanguageEnum::It,
+            LanguageEnum::Pt,
+            LanguageEnum::Pl,
+            LanguageEnum::Ja,
+        ] {
+            let s = crate::strings::strings(language);
+            let mut removal = Removal::of(vec![video("/a.mp4", false)]);
+            assert_eq!(file_yes(&removal, s), s.video_take_off);
+            removal.toggle();
+            assert_eq!(file_yes(&removal, s), s.delete);
+            assert_ne!(s.video_take_off, s.delete);
         }
     }
 
