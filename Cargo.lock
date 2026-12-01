@@ -6644,6 +6644,7 @@ version = "1.5.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "rusqlite",
  "scout4all-core",
  "serde",
  "serde_json",

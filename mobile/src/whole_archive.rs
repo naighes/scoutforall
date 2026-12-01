@@ -38,7 +38,8 @@ impl Scout4All {
     }
 
     /// The whole archive open, with the contacts if chosen
-    /// (`archive_contacts`).
+    /// (`archive_contacts`). Refused when the file couldn't be imported
+    /// again, as with data changed by hand.
     pub fn export_local_archive(&self) -> Result<ExportedArchive, MobileError> {
         let name = self
             .local_archives()?
@@ -62,6 +63,13 @@ impl Scout4All {
             contacts,
             self.clock.utc(),
         )?;
+        // checked as the import will
+        whole_archive::check(&bytes, &self.language).map_err(|e| {
+            log_error(&format!("the archive exported could not be imported: {e}"));
+            MobileError::Failed {
+                reason: self.language.labels().archive_not_exportable.to_string(),
+            }
+        })?;
         Ok(ExportedArchive {
             file_name: file_name(&name, &self.clock.today().format("%Y-%m-%d").to_string()),
             bytes,
@@ -160,6 +168,24 @@ mod tests {
             reason(app.import_match(exported.bytes, team).map(drop)),
             labels.whole_archive_file
         );
+    }
+
+    /// A match left to a removed team, which only a change by hand can do:
+    /// no file that couldn't be imported is made.
+    #[test]
+    fn an_archive_that_could_not_be_imported_is_not_exported() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _, _) = imported(&dir);
+        rusqlite::Connection::open(dir.path().join("scout4all.db"))
+            .unwrap()
+            .execute("UPDATE teams SET deleted = 1", [])
+            .unwrap();
+
+        let refused = app.export_local_archive().map(|e| e.file_name);
+
+        let why = refused.unwrap_err().to_string();
+        let said = app.language.labels().archive_not_exportable;
+        assert_eq!(why, said);
     }
 
     #[test]
