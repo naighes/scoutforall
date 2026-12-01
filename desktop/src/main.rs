@@ -8,6 +8,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agenda;
+mod archive_export;
 mod archive_list;
 mod calendar;
 mod charts;
@@ -64,7 +65,7 @@ use {
     },
     scout4all_core::{scouting::ChoiceOrder, shapes::enums::LanguageEnum},
     scout4all_keys::{BACK_KEY, KeyCombination, SETTINGS_KEY, ScoutingKeys},
-    scout4all_mobile::{Home, Scout4All},
+    scout4all_mobile::{ExportedArchive, Home, Scout4All},
     scouting::{Outcome, ScoutingScreen},
     settings::SettingsScreen,
     std::{
@@ -937,6 +938,20 @@ impl App {
         }
     }
 
+    /// The whole archive made: shared or saved, as chosen before making it.
+    fn archive_exported(&mut self, file: ExportedArchive, share: bool) -> Task<Message> {
+        self.sharing = Some(transfer::Sharing {
+            heading: self.strings.export_local_archive.to_string(),
+            name: file.file_name,
+            content: transfer::Content::Bytes(Arc::new(file.bytes)),
+            archive: None,
+        });
+        self.sharing(match share {
+            true => transfer::ShareMessage::Share,
+            false => transfer::ShareMessage::Save,
+        })
+    }
+
     /// The file written where chosen.
     fn exported(&mut self, path: Option<PathBuf>, content: &transfer::Content) {
         let s = self.strings;
@@ -1049,11 +1064,12 @@ impl App {
         self.settings = Some(settings);
     }
 
-    /// The videos being collected from the settings.
-    fn collecting(&self) -> bool {
+    /// What's being done from the settings, not to be left behind: the
+    /// videos collected, the archive exported.
+    fn busy(&self) -> Option<&'static str> {
         self.settings
             .as_ref()
-            .is_some_and(|s| s.archives.collecting())
+            .and_then(|s| s.archives.busy(self.strings))
     }
 
     /// The screen shown, to open again: in another language.
@@ -1605,9 +1621,9 @@ impl App {
             return Task::none();
         }
         if let Message::GoHome = message {
-            // the videos being collected aren't left behind
-            if self.collecting() {
-                self.error = Some(s.copy_in_progress.to_string());
+            // what's being done isn't left behind
+            if let Some(why) = self.busy() {
+                self.error = Some(why.to_string());
                 return Task::none();
             }
             self.importing = None;
@@ -1650,6 +1666,9 @@ impl App {
             Some(settings::Outcome::Stay) => return self.follow_language(),
             Some(settings::Outcome::Archive(archive)) => {
                 return Task::done(Message::ChangeArchive(archive));
+            }
+            Some(settings::Outcome::Exported { file, share }) => {
+                return self.archive_exported(file, share);
             }
             None => {}
         }
@@ -2016,7 +2035,7 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         // the frames of the video, while it plays or a frame is on its way
         let video = match (&self.screen, &self.settings) {
-            (_, Some(_)) if self.collecting() => window::frames().map(|_| {
+            (_, Some(_)) if self.busy().is_some() => window::frames().map(|_| {
                 Message::Settings(settings::Message::Archives(archive_list::Message::Tick))
             }),
             (Screen::Video(screen), None) if screen.awake() => {

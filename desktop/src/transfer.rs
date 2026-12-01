@@ -12,7 +12,7 @@ use {
     },
     iced::{
         Alignment, Element, Length,
-        widget::{Column, column, container, row, text},
+        widget::{Column, column, container, text},
     },
     scout4all_keys::{BACK_KEY, KeyCombination, key},
     scout4all_mobile::{ArchivePreview, MobileError, Scout4All},
@@ -143,30 +143,20 @@ impl Sharing {
             text(self.name.clone()).size(SIZE_SMALL).color(c.muted),
         ]
         .spacing(4);
-        let tick = |ticked: bool, label: &'static str, message: ShareMessage| {
-            let mark = match ticked {
-                true => "■",
-                false => "□",
-            };
-            ui::list_row(
-                row![text(mark).size(SIZE_BODY).color(c.accent), ui::body(label),]
-                    .spacing(10)
-                    .align_y(Alignment::Center),
-                false,
-                Some(message),
-                c,
-            )
-        };
         let matches = self
             .matches()
-            .map(|ticked| tick(ticked, s.include_matches, ShareMessage::Matches));
+            .map(|ticked| ui::tick(ticked, s.include_matches, ShareMessage::Matches, c));
         // what the matches bring, told once they're in
         let note = (self.matches() == Some(true))
             .then(|| text(s.include_matches_note).size(SIZE_SMALL).color(c.muted));
-        let contacts = self
-            .archive
-            .as_ref()
-            .map(|choice| tick(choice.contacts, s.include_contacts, ShareMessage::Contacts));
+        let contacts = self.archive.as_ref().map(|choice| {
+            ui::tick(
+                choice.contacts,
+                s.include_contacts,
+                ShareMessage::Contacts,
+                c,
+            )
+        });
         let cancel = Some((theme::icons::CLOSE, s.cancel, ShareMessage::Cancel));
         let buttons = match share::NATIVE {
             true => ui::answers_with(

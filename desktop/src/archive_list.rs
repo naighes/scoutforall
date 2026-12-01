@@ -4,6 +4,7 @@
 
 use {
     crate::{
+        archive_export::{self, ArchiveExport},
         collect::Collect,
         form::{self, Field, Form},
         live::space,
@@ -16,7 +17,9 @@ use {
         widget::{Column, Id, container, row, scrollable, text},
     },
     scout4all_keys::{BACK_KEY, KeyCombination, key},
-    scout4all_mobile::{LocalArchiveEntry, LocalArchiveVideos, MobileError, Scout4All},
+    scout4all_mobile::{
+        ExportedArchive, LocalArchiveEntry, LocalArchiveVideos, MobileError, Scout4All,
+    },
     std::sync::Arc,
 };
 
@@ -42,7 +45,10 @@ pub enum Message {
     StartCollect,
     /// what's said closed, or the copies stopped
     CloseCollect,
-    /// how far the copies are
+    /// the open archive exported: what goes in the file, to confirm
+    Export,
+    ExportAnswer(archive_export::Answer),
+    /// how far the copies, or the export, are
     Tick,
 }
 
@@ -53,6 +59,11 @@ pub enum Outcome {
     Close,
     /// the app to work on this archive, none for the default one
     Choose(Option<String>),
+    /// the file of the open archive made: to share, or to save
+    Exported {
+        file: ExportedArchive,
+        share: bool,
+    },
 }
 
 /// The name being written, of a new archive or of the one with the id.
@@ -107,6 +118,7 @@ pub struct ArchiveList {
     editor: Option<Editor>,
     deletion: Option<Deletion>,
     collect: Option<Collect>,
+    export: Option<ArchiveExport>,
     /// why the videos can't be collected now
     held: Option<&'static str>,
     /// matches point to copies made here: what's open has the paths of
@@ -124,6 +136,7 @@ impl ArchiveList {
             editor: None,
             deletion: None,
             collect: None,
+            export: None,
             held: None,
             repointed: false,
             error: None,
@@ -148,14 +161,22 @@ impl ArchiveList {
         self.editor.is_some()
     }
 
-    /// A deletion asked or the videos being collected: Tab does nothing.
+    /// A deletion or an export asked, or the videos being collected: Tab
+    /// does nothing.
     pub fn confirming(&self) -> bool {
-        self.deletion.is_some() || self.collect.is_some()
+        self.deletion.is_some() || self.collect.is_some() || self.export.is_some()
     }
 
-    /// The videos being copied: not to be left behind.
-    pub fn collecting(&self) -> bool {
-        self.collect.as_ref().is_some_and(Collect::running)
+    /// The videos being copied or the archive being exported: not to be
+    /// left behind. Which, in words.
+    pub fn busy(&self, s: &Strings) -> Option<&'static str> {
+        let collecting = self.collect.as_ref().is_some_and(Collect::running);
+        let exporting = self.export.as_ref().is_some_and(ArchiveExport::running);
+        match (collecting, exporting) {
+            (true, _) => Some(s.copy_in_progress),
+            (false, true) => Some(s.export_in_progress),
+            (false, false) => None,
+        }
     }
 
     /// The videos can't be collected for as long as the page is open, and
@@ -164,11 +185,12 @@ impl ArchiveList {
         self.held = why;
     }
 
-    /// The name left as it was, nothing deleted, nothing collected.
+    /// The name left as it was, nothing deleted, collected or exported.
     pub fn leave(&mut self) {
         self.editor = None;
         self.deletion = None;
         self.collect.take_if(|c| !c.running());
+        self.export.take_if(|e| !e.running());
     }
 
     /// The language changed: the names the app gives, in its words.
@@ -275,9 +297,45 @@ impl ArchiveList {
         }
     }
 
-    fn tick(&mut self) {
+    fn tick(&mut self) -> Outcome {
         if let Some(collect) = &mut self.collect {
             self.repointed |= collect.finished();
+        }
+        match self.export.as_mut().and_then(ArchiveExport::finished) {
+            Some((made, share)) => {
+                self.export = None;
+                match made {
+                    Ok(file) => Outcome::Exported { file, share },
+                    Err(e) => {
+                        self.error = Some(e);
+                        Outcome::Stay
+                    }
+                }
+            }
+            None => Outcome::Stay,
+        }
+    }
+
+    fn ask_export(&mut self) {
+        match ArchiveExport::ask(&self.core) {
+            Ok(export) => self.export = Some(export),
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Nothing of the export taken once it's being made.
+    fn answer_export(&mut self, answer: archive_export::Answer) {
+        let Some(export) = &mut self.export else {
+            return;
+        };
+        match answer {
+            _ if export.running() => {}
+            archive_export::Answer::Cancel => self.export = None,
+            archive_export::Answer::Contacts => {
+                self.error = export.toggle_contacts(&self.core).err();
+            }
+            archive_export::Answer::Share => export.make(&self.core, true),
+            archive_export::Answer::Save => export.make(&self.core, false),
         }
     }
 
@@ -327,12 +385,23 @@ impl ArchiveList {
     }
 
     pub fn update(&mut self, s: &Strings, message: Message) -> Outcome {
+        // the export asked takes only its answers
+        if self.export.is_some() {
+            return match message {
+                Message::ExportAnswer(answer) => {
+                    self.answer_export(answer);
+                    Outcome::Stay
+                }
+                Message::Tick => self.tick(),
+                _ => Outcome::Stay,
+            };
+        }
         // the videos collected take only their answers
         if self.collect.is_some() {
             match message {
                 Message::StartCollect => self.start_collect(),
                 Message::CloseCollect => self.close_collect(),
-                Message::Tick => self.tick(),
+                Message::Tick => return self.tick(),
                 _ => {}
             }
             return Outcome::Stay;
@@ -369,6 +438,10 @@ impl ArchiveList {
                 self.ask_collect();
                 Outcome::Stay
             }
+            (Message::Export, None) => {
+                self.ask_export();
+                Outcome::Stay
+            }
             (Message::Delete(i), None) => {
                 self.ask_deletion(s, i);
                 Outcome::Stay
@@ -386,6 +459,12 @@ impl ArchiveList {
         if let Some(deletion) = &mut self.deletion {
             let outcome = deletion.form.key(ck);
             self.deletion_outcome(outcome);
+            return Outcome::Stay;
+        }
+        if let Some(export) = &self.export {
+            if let Some(answer) = export.key(ck) {
+                self.answer_export(answer);
+            }
             return Outcome::Stay;
         }
         if let Some(collect) = &self.collect {
@@ -410,6 +489,7 @@ impl ArchiveList {
             k if k == key!(n) => self.create(s),
             k if k == key!(e) => self.rename(s, self.selected),
             k if k == key!(v) => self.ask_collect(),
+            k if k == key!(x) => self.ask_export(),
             k if k == key!(backspace) || k == key!(delete) => self.ask_deletion(s, self.selected),
             _ => {}
         }
@@ -426,6 +506,9 @@ impl ArchiveList {
                 .filter(|(key, _)| *key != "Enter" || deletion.named())
                 .map(|(key, what)| (key.to_string(), what.to_string()))
                 .collect();
+        }
+        if let Some(export) = &self.export {
+            return export.hints(s);
         }
         if let Some(collect) = &self.collect {
             let enter = match collect {
@@ -456,6 +539,7 @@ impl ArchiveList {
             ("⌫", s.delete_archive),
             // of the open one, whatever the row
             ("v", s.collect_videos),
+            ("x", s.export_local_archive),
             ("Esc", s.back),
         ]
         .into_iter()
@@ -480,6 +564,9 @@ impl ArchiveList {
                 Message::Cancel,
                 c,
             );
+        }
+        if let Some(export) = &self.export {
+            return export.view(s, c).map(Message::ExportAnswer);
         }
         if let Some(collect) = &self.collect {
             return collect.view(s, c, Message::StartCollect, Message::CloseCollect);
@@ -517,6 +604,9 @@ impl ArchiveList {
             let collect = archive
                 .open
                 .then(|| ui::pill(s.collect_videos, false, Some(Message::Collect), c));
+            let export = archive
+                .open
+                .then(|| ui::pill(s.export_local_archive, false, Some(Message::Export), c));
             row![ui::box_row(
                 ui::initials(
                     archive
@@ -541,6 +631,7 @@ impl ArchiveList {
                 c,
             ),]
             .push(collect)
+            .push(export)
             .push(rename)
             .push(delete)
             .spacing(4)
@@ -715,10 +806,67 @@ mod tests {
         assert!(list.hints(s).iter().all(|(key, _)| key != "⌫"));
     }
 
+    fn collecting(list: &ArchiveList) -> bool {
+        list.busy(strings(LanguageEnum::It)).is_some()
+    }
+
+    /// What goes in the file told first, the contacts as chosen; made, not
+    /// left behind, then given to share or save.
+    #[test]
+    fn the_open_archive_exported_once_confirmed() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = with_videos(&dir, &[&dir.path().join("lost.mp4")]);
+
+        list.key(s, key!(x));
+        assert!(list.confirming() && !collecting(&list));
+        let told = list.export.as_ref().map(|e| e.said(s)).unwrap();
+        assert!(told.iter().any(|l| l.contains("Partite: 1")), "{told:?}");
+        assert!(
+            told.iter().any(|l| l.as_str() == s.export_without_contacts),
+            "{told:?}"
+        );
+        // Esc leaves it, nothing made
+        assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
+        assert!(!list.confirming());
+
+        // the contacts remembered
+        list.update(s, Message::Export);
+        list.key(s, key!(space));
+        let told = list.export.as_ref().map(|e| e.said(s)).unwrap();
+        assert!(
+            told.iter().all(|l| l.as_str() != s.export_without_contacts),
+            "{told:?}"
+        );
+        assert!(list.core.archive_contacts());
+        // nothing else while it's asked
+        list.update(s, Message::Delete(0));
+        assert_eq!(list.update(s, Message::Choose(0)), Outcome::Stay);
+
+        list.key(s, key!(s));
+        assert_eq!(list.busy(s), Some(s.export_in_progress));
+        list.leave();
+        assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
+        assert!(collecting(&list), "not left behind");
+        let made = (0..1000).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            match list.update(s, Message::Tick) {
+                Outcome::Exported { file, share } => Some((file, share)),
+                _ => None,
+            }
+        });
+        let (file, share) = made.unwrap();
+        assert!(!share);
+        assert!(file.file_name.ends_with(".zip"), "{}", file.file_name);
+        list.core.check_local_archive(file.bytes).unwrap();
+        assert!(!list.confirming());
+        assert_eq!(list.error, None);
+    }
+
     /// The list ticked until the copies are over.
     fn collected(list: &mut ArchiveList, s: &Strings) {
         for _ in 0..1000 {
-            if !list.collecting() {
+            if !collecting(list) {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -762,7 +910,7 @@ mod tests {
         let copy = dir.path().join(".videos/gara.mp4");
 
         list.key(s, key!(v));
-        assert!(list.confirming() && !list.collecting());
+        assert!(list.confirming() && !collecting(&list));
         assert!(matches!(&list.collect, Some(c) if c.startable()));
         // Esc leaves everything as it was
         assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
@@ -773,9 +921,9 @@ mod tests {
         list.update(s, Message::Delete(0));
         assert_eq!(list.update(s, Message::Choose(0)), Outcome::Stay);
         list.key(s, key!(enter));
-        assert!(list.collecting());
+        assert!(collecting(&list));
         list.leave();
-        assert!(list.collecting(), "not left behind");
+        assert!(collecting(&list), "not left behind");
         collected(&mut list, s);
         assert!(list.repointed);
         assert_eq!(std::fs::read(&copy).unwrap(), b"video");
@@ -788,7 +936,7 @@ mod tests {
         list.key(s, key!(v));
         assert!(matches!(&list.collect, Some(c) if !c.startable()));
         list.key(s, key!(enter));
-        assert!(!list.collecting());
+        assert!(!collecting(&list));
         assert!(list.hints(s).iter().all(|(key, _)| key != "Enter"));
     }
 

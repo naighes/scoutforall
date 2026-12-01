@@ -87,7 +87,8 @@ pub struct Contents {
     /// the files of video the matches are linked to, each counted once:
     /// the files themselves stay out of the export
     pub videos: usize,
-    /// those of them held by the archive, to be kept apart
+    /// those of them in the folder of the archive, to be kept apart: not
+    /// the missing ones
     pub videos_inside: usize,
 }
 
@@ -113,7 +114,7 @@ pub fn contents(db: &Database, folder: &Path) -> Result<Contents, AppError> {
             videos: videos.len(),
             videos_inside: videos
                 .iter()
-                .filter(|path| in_archive(folder, path))
+                .filter(|path| in_archive(folder, path) && resolved_path(folder, path).is_file())
                 .count(),
         })
     })

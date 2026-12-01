@@ -68,8 +68,14 @@ mod tests {
 
     #[test]
     fn what_an_archive_holds_leaves_out_what_was_removed() {
+        let folder = tempfile::tempdir().unwrap();
+        // the one in the folder of the archive counts there only if there
+        let missing = contents(&archive(), folder.path()).unwrap();
+        assert_eq!((missing.videos, missing.videos_inside), (3, 0));
+        std::fs::create_dir(folder.path().join(".videos")).unwrap();
+        std::fs::write(folder.path().join(".videos/a.mp4"), b"mp4").unwrap();
         assert_eq!(
-            contents(&archive(), Path::new("/data")).unwrap(),
+            contents(&archive(), folder.path()).unwrap(),
             Contents {
                 teams: 2,
                 persons: 1,
@@ -416,14 +422,8 @@ mod tests {
         );
         let folder = data.path().join(layout::archive_folder(&made.id));
         let db = Database::new(crate::db::open(&folder.join(layout::DATABASE)).unwrap());
-        // what's inside the archive is now of its folder
-        assert_eq!(
-            contents(&db, &folder).unwrap(),
-            Contents {
-                videos_inside: 3,
-                ..contents_of_the_example()
-            }
-        );
+        // the files of the videos aren't there
+        assert_eq!(contents(&db, &folder).unwrap(), contents_of_the_example());
         let config = std::fs::read(folder.join(layout::CONFIG)).unwrap();
         assert_eq!(
             serde_json::from_slice::<Json>(&config).unwrap(),

@@ -120,6 +120,25 @@ pub fn section<'a, M: 'a>(title: &str, c: Colors) -> Element<'a, M> {
         .into()
 }
 
+/// A choice of a dialog, ticked or not.
+pub fn tick<'a, M: Clone + 'a>(ticked: bool, label: &str, message: M, c: Colors) -> Element<'a, M> {
+    let mark = match ticked {
+        true => "■",
+        false => "□",
+    };
+    list_row(
+        row![
+            text(mark).size(SIZE_BODY).color(c.accent),
+            body(label.to_string()),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+        false,
+        Some(message),
+        c,
+    )
+}
+
 /// A pill button: chosen, it's filled with amber, as the site marks what's
 /// selected.
 pub fn pill<'a, M: Clone + 'a>(

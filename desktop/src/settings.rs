@@ -28,7 +28,7 @@ use {
     scout4all_keys::{
         BACK_KEY, Conflict, KeyCombination, ScoutingKeys, ScoutingOptionEnum, Shortcut, key,
     },
-    scout4all_mobile::Scout4All,
+    scout4all_mobile::{ExportedArchive, Scout4All},
     std::{
         path::{Path, PathBuf},
         sync::Arc,
@@ -64,6 +64,11 @@ pub enum Outcome {
     Close,
     /// the app to work on this archive, none for the default one
     Archive(Option<String>),
+    /// the file of the open archive, to share or to save
+    Exported {
+        file: ExportedArchive,
+        share: bool,
+    },
 }
 
 fn archived(outcome: archive_list::Outcome) -> Outcome {
@@ -71,6 +76,7 @@ fn archived(outcome: archive_list::Outcome) -> Outcome {
         archive_list::Outcome::Stay => Outcome::Stay,
         archive_list::Outcome::Close => Outcome::Close,
         archive_list::Outcome::Choose(archive) => Outcome::Archive(archive),
+        archive_list::Outcome::Exported { file, share } => Outcome::Exported { file, share },
     }
 }
 
@@ -239,9 +245,9 @@ impl SettingsScreen {
     }
 
     /// The page shown: what was being done on the one left is dropped.
-    fn show(&mut self, page: Page) {
-        // the videos being collected aren't left behind
-        if self.archives.collecting() {
+    fn show(&mut self, page: Page, s: &Strings) {
+        // the videos being collected, or the export, aren't left behind
+        if self.archives.busy(s).is_some() {
             return;
         }
         self.page = page;
@@ -251,15 +257,15 @@ impl SettingsScreen {
     }
 
     /// The page after the one shown, or before it, round them.
-    fn turn(&mut self, forward: bool) {
+    fn turn(&mut self, forward: bool, s: &Strings) {
         if let Some(page) = ui::cycle(&Page::ALL, &self.page, forward) {
-            self.show(page);
+            self.show(page, s);
         }
     }
 
     pub fn update(&mut self, message: Message, s: &Strings) -> Outcome {
         match message {
-            Message::Page(page) => self.show(page),
+            Message::Page(page) => self.show(page, s),
             Message::Archives(m) => return archived(self.archives.update(s, m)),
             Message::General(m) => {
                 let stay = self.general.update(&self.dir, s, m);
@@ -307,7 +313,7 @@ impl SettingsScreen {
             || self.archives.confirming();
         match (self.page, turn && !self.waiting && !busy) {
             (_, true) => {
-                self.turn(!back);
+                self.turn(!back, s);
                 return Outcome::Stay;
             }
             (Page::General, false) => {
