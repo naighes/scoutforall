@@ -138,7 +138,12 @@ fun CollectDialog(model: CollectModel) {
     val app = LocalContext.current.applicationContext as Scout4AllApplication
     when (val s = model.state) {
         null -> {}
-        is Collect.Running -> RunningDialog(s.progress, model::cancel)
+        is Collect.Running -> RunningDialog(
+            stringResource(R.string.collect_videos),
+            R.string.video_copying,
+            s.progress,
+            model::cancel,
+        )
         is Collect.Asked -> SaidDialog(
             stringResource(R.string.collect_videos),
             askedSaid(s),
@@ -179,7 +184,7 @@ internal fun SaidDialog(
 /** The copies being made: nothing else is done meanwhile, the page isn't
  * left and the screen stays on. */
 @Composable
-private fun RunningDialog(progress: CopyProgress, onCancel: () -> Unit) {
+internal fun RunningDialog(title: String, said: Int, progress: CopyProgress, onCancel: () -> Unit) {
     val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
@@ -187,10 +192,10 @@ private fun RunningDialog(progress: CopyProgress, onCancel: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(stringResource(R.string.collect_videos)) },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.video_copying, progress.percent, progress.file + 1, progress.count))
+                Text(stringResource(said, progress.percent, progress.file + 1, progress.count))
                 LinearProgressIndicator(progress = { progress.percent / 100f }, Modifier.fillMaxWidth())
             }
         },
@@ -200,7 +205,7 @@ private fun RunningDialog(progress: CopyProgress, onCancel: () -> Unit) {
 
 /** The files not found, each with the matches it is of. */
 @Composable
-private fun missingSaid(missing: List<VideoToCollect>): Notice? {
+internal fun missingSaid(missing: List<VideoToCollect>): Notice? {
     if (missing.isEmpty()) return null
     val files = filesSaid(missing.map { it.name to it.users })
     return Notice.warning(stringResource(R.string.collect_not_found, files))

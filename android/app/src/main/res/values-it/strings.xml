@@ -280,6 +280,15 @@
     <string name="export_in_progress">Esportazione dell\'archivio in corso…</string>
     <string name="import_local_archive">Importa un archivio</string>
     <string name="import_local_archive_progress">Importazione dell\'archivio in corso…</string>
+    <string name="copy_videos_out">Copia i video in una cartella</string>
+    <string name="copy_out_ask">Da copiare fuori dall\'archivio: %1$s, di %2$s, %3$s in tutto. Scegli la cartella, meglio se vuota: le copie nell\'archivio restano. Su un altro dispositivo, «Ricollega i video» li ritrova lì per nome.</string>
+    <string name="copy_out_nothing">Nell\'archivio non ci sono video da copiare.</string>
+    <string name="copy_out_renamed">Un file diverso aveva già il nome, quindi questi sono salvati con un altro (aggiungili con «Aggiungi file», o controlla l\'anteprima quando li ricolleghi): %1$s</string>
+    <string name="copying_out">Copia nella cartella: %1$d%% (file %2$d di %3$d)</string>
+    <plurals name="copy_out_done">
+        <item quantity="one">%1$d file nella cartella scelta</item>
+        <item quantity="other">%1$d file nella cartella scelta</item>
+    </plurals>
     <string name="collect_videos">Raccogli i video</string>
     <string name="collect_ask">Da copiare nell\'archivio: %1$s, di %2$s, %3$s in tutto (liberi %4$s).</string>
     <string name="collect_yes">Copia</string>

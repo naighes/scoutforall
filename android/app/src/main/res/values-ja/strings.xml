@@ -277,6 +277,14 @@
     <string name="export_in_progress">アーカイブをエクスポートしています…</string>
     <string name="import_local_archive">アーカイブをインポート</string>
     <string name="import_local_archive_progress">アーカイブをインポートしています…</string>
+    <string name="copy_videos_out">動画をフォルダーにコピー</string>
+    <string name="copy_out_ask">アーカイブの外へコピーするのは%1$s（%2$sで使用）、合計%3$sです。フォルダーを選んでください（空のフォルダーを推奨）。アーカイブ内のコピーは残ります。別の端末では「動画を再リンク」でそこからファイル名で見つけられます。</string>
+    <string name="copy_out_nothing">アーカイブ内にコピーする動画はありません。</string>
+    <string name="copy_out_renamed">別のファイルが同じ名前を使っていたため、次のファイルは別の名前で保存しました（「ファイルを追加」で追加するか、再リンク時のプレビューを確認してください）: %1$s</string>
+    <string name="copying_out">フォルダーにコピー中: %1$d%%（%3$d件中%2$d件目）</string>
+    <plurals name="copy_out_done">
+        <item quantity="other">選んだフォルダーにあるファイル: %1$d件</item>
+    </plurals>
     <string name="collect_videos">動画を集める</string>
     <string name="collect_ask">アーカイブにコピーするのは%1$s（%2$sで使用）、合計%3$sです（空き容量%4$s）。</string>
     <string name="collect_yes">コピー</string>

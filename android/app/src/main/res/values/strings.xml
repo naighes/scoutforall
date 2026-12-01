@@ -281,6 +281,15 @@
     <string name="export_in_progress">Exporting the archive…</string>
     <string name="import_local_archive">Import an archive</string>
     <string name="import_local_archive_progress">Importing the archive…</string>
+    <string name="copy_videos_out">Copy the videos to a folder</string>
+    <string name="copy_out_ask">To copy out of the archive: %1$s, used by %2$s, %3$s in all. Choose the folder, better an empty one: the copies in the archive stay. On another device, “Find the videos” finds them there by name.</string>
+    <string name="copy_out_nothing">There are no videos in the archive to copy.</string>
+    <string name="copy_out_renamed">A different file already had the name, so these were saved under another one (add them with “Add files”, or check the preview when finding them): %1$s</string>
+    <string name="copying_out">Copying to the folder: %1$d%% (file %2$d of %3$d)</string>
+    <plurals name="copy_out_done">
+        <item quantity="one">%1$d file in the chosen folder</item>
+        <item quantity="other">%1$d files in the chosen folder</item>
+    </plurals>
     <string name="collect_videos">Collect the videos</string>
     <string name="collect_ask">To copy into the archive: %1$s, used by %2$s, %3$s in all (%4$s free).</string>
     <string name="collect_yes">Copy</string>

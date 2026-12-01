@@ -286,6 +286,17 @@
     <string name="export_in_progress">Trwa eksport archiwum…</string>
     <string name="import_local_archive">Importuj archiwum</string>
     <string name="import_local_archive_progress">Trwa import archiwum…</string>
+    <string name="copy_videos_out">Kopiuj nagrania do folderu</string>
+    <string name="copy_out_ask">Do skopiowania poza archiwum: %1$s (%2$s), razem %3$s. Wybierz folder, najlepiej pusty: kopie w archiwum zostają. Na innym urządzeniu „Znajdź nagrania” odnajdzie je tam po nazwie.</string>
+    <string name="copy_out_nothing">W archiwum nie ma nagrań do skopiowania.</string>
+    <string name="copy_out_renamed">Inny plik miał już tę nazwę, więc te zapisano pod inną (dodaj je przez „Dodaj pliki” albo sprawdź podgląd przy ich wyszukiwaniu): %1$s</string>
+    <string name="copying_out">Kopiowanie do folderu: %1$d%% (plik %2$d z %3$d)</string>
+    <plurals name="copy_out_done">
+        <item quantity="one">%1$d plik w wybranym folderze</item>
+        <item quantity="few">%1$d pliki w wybranym folderze</item>
+        <item quantity="many">%1$d plików w wybranym folderze</item>
+        <item quantity="other">%1$d pliku w wybranym folderze</item>
+    </plurals>
     <string name="collect_videos">Zbierz nagrania</string>
     <string name="collect_ask">Do skopiowania do archiwum: %1$s (%2$s), razem %3$s (wolne: %4$s).</string>
     <string name="collect_yes">Kopiuj</string>

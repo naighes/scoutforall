@@ -77,13 +77,13 @@ internal fun sizeOf(context: Context, source: String): Long? = when {
     }
 }
 
-private class CopyStopped : IOException()
+internal class CopyStopped : IOException()
 
-private data class Content(val size: Long, val digest: String)
+internal data class Content(val size: Long, val digest: String)
 
 /** The bytes read, and written to `to`; `proceed` is told how many so far,
  * and stops the copy answering false. */
-private fun pour(from: InputStream, to: OutputStream?, proceed: (Long) -> Boolean): Content {
+internal fun pour(from: InputStream, to: OutputStream?, proceed: (Long) -> Boolean): Content {
     val hash = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(1 shl 20)
     var size = 0L
@@ -99,7 +99,7 @@ private fun pour(from: InputStream, to: OutputStream?, proceed: (Long) -> Boolea
     return Content(size, hash.digest().joinToString("") { "%02x".format(it) })
 }
 
-private fun open(context: Context, source: String): InputStream =
+internal fun open(context: Context, source: String): InputStream =
     context.contentResolver.openInputStream(uriOf(source)) ?: throw IOException(source)
 
 /** The file copied into the archive open: only the app reads the documents,

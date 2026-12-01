@@ -280,6 +280,15 @@
     <string name="export_in_progress">Exportação do arquivo em andamento…</string>
     <string name="import_local_archive">Importar um arquivo</string>
     <string name="import_local_archive_progress">Importação do arquivo em andamento…</string>
+    <string name="copy_videos_out">Copiar os vídeos para uma pasta</string>
+    <string name="copy_out_ask">A copiar para fora do arquivo: %1$s, de %2$s, %3$s no total. Escolha a pasta, de preferência vazia: as cópias no arquivo permanecem. Em outro dispositivo, “Localizar os vídeos” os encontra lá pelo nome.</string>
+    <string name="copy_out_nothing">Não há vídeos no arquivo para copiar.</string>
+    <string name="copy_out_renamed">Um arquivo diferente já tinha o nome, por isso estes foram salvos com outro (adicione-os com “Adicionar arquivos” ou confira a prévia ao localizá-los): %1$s</string>
+    <string name="copying_out">Copiando para a pasta: %1$d%% (arquivo %2$d de %3$d)</string>
+    <plurals name="copy_out_done">
+        <item quantity="one">%1$d arquivo na pasta escolhida</item>
+        <item quantity="other">%1$d arquivos na pasta escolhida</item>
+    </plurals>
     <string name="collect_videos">Reunir os vídeos</string>
     <string name="collect_ask">A copiar para o arquivo: %1$s, de %2$s, %3$s no total (%4$s livres).</string>
     <string name="collect_yes">Copiar</string>
