@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -39,14 +40,19 @@ class ImportArchiveTest {
         }
     }
 
-    /** The screen, with `bytes` as the file chosen to import. */
-    private fun choose(bytes: ByteArray) {
+    /** `content`, with `bytes` as the file chosen by what it opens. */
+    private fun show(bytes: ByteArray, content: @Composable () -> Unit) {
         source.writeBytes(bytes)
         rule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) {
-                Scout4AllTheme { LocalArchivesScreen(onBack = {}) }
+                Scout4AllTheme { content() }
             }
         }
+    }
+
+    /** The screen, with `bytes` as the file chosen to import. */
+    private fun choose(bytes: ByteArray) {
+        show(bytes) { LocalArchivesScreen(onBack = {}) }
         rule.onNodeWithContentDescription(string(R.string.import_local_archive)).performClick()
     }
 
@@ -114,5 +120,24 @@ class ImportArchiveTest {
 
         rule.waitForText("The file is not a Scout4All archive, or it is damaged", substring = true)
         rule.onNodeWithText(string(R.string.accept_terms)).assertDoesNotExist()
+    }
+
+    @Test
+    fun theFileOfATeamSentWhereTeamsAreImported() {
+        val team = saveNationalTeam()
+        choose(core { it.exportTeam(team) }.bytes)
+
+        rule.waitForText("This is not the file of a whole archive", substring = true)
+        rule.onNodeWithText(string(R.string.accept_terms)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aWholeArchiveSentToThePageOfTheArchives() {
+        val teams = string(R.string.import_team)
+        show(whole()) { ImportButton(teams, teamId = null, onTeam = {}, onMatch = { _, _ -> }) }
+        rule.onNodeWithContentDescription(teams).performClick()
+
+        rule.waitForText("This file holds a whole archive: import it from the “Archives” page")
+        rule.onNodeWithText(string(R.string.import_team_title)).assertDoesNotExist()
     }
 }
