@@ -272,7 +272,7 @@
     <string name="export_left_out_without_statistics">動画ファイル、削除したもの、同意した利用規約、アプリの設定。</string>
     <string name="export_without_contacts">連絡先（メール、電話番号、出生地）はファイルに含まれません。</string>
     <plurals name="export_videos_inside">
-        <item quantity="other">アーカイブにコピーした動画が%1$d本あります。エクスポートするファイルには含まれず、アプリの外に取り出すこともできません。</item>
+        <item quantity="other">動画ファイル%1$d件はアーカイブのフォルダーにあり、書き出すファイルには含まれません。持ち運ぶには「動画をフォルダーにコピー」を使ってください。</item>
     </plurals>
     <string name="export_in_progress">アーカイブをエクスポートしています…</string>
     <string name="import_local_archive">アーカイブをインポート</string>

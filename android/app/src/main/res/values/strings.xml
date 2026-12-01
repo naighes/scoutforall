@@ -275,8 +275,8 @@
     <string name="export_left_out_without_statistics">The video files, what was deleted, the accepted terms and the settings of the app.</string>
     <string name="export_without_contacts">The contacts (email, phone, birth place) will not be in the file.</string>
     <plurals name="export_videos_inside">
-        <item quantity="one">%1$d video is a copy in the archive: it is not in the exported file, and it cannot be taken out of the app.</item>
-        <item quantity="other">%1$d videos are copies in the archive: they are not in the exported file, and they cannot be taken out of the app.</item>
+        <item quantity="one">%1$d video file is in the folder of the archive, not in the exported file. To take it with you, use “Copy the videos to a folder”.</item>
+        <item quantity="other">%1$d video files are in the folder of the archive, not in the exported file. To take them with you, use “Copy the videos to a folder”.</item>
     </plurals>
     <string name="export_in_progress">Exporting the archive…</string>
     <string name="import_local_archive">Import an archive</string>

@@ -274,8 +274,8 @@
     <string name="export_left_out_without_statistics">I file dei video, le cose eliminate, i termini accettati e le impostazioni dell\'app.</string>
     <string name="export_without_contacts">I contatti (email, telefono, luogo di nascita) non saranno nel file.</string>
     <plurals name="export_videos_inside">
-        <item quantity="one">%1$d video è una copia nell\'archivio: non è nel file esportato e non si può portare fuori dall\'app.</item>
-        <item quantity="other">%1$d video sono copie nell\'archivio: non sono nel file esportato e non si possono portare fuori dall\'app.</item>
+        <item quantity="one">%1$d file video è nella cartella dell\'archivio, non nel file esportato. Per portarlo con te usa «Copia i video in una cartella».</item>
+        <item quantity="other">%1$d file video sono nella cartella dell\'archivio, non nel file esportato. Per portarli con te usa «Copia i video in una cartella».</item>
     </plurals>
     <string name="export_in_progress">Esportazione dell\'archivio in corso…</string>
     <string name="import_local_archive">Importa un archivio</string>

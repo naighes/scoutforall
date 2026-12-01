@@ -63,7 +63,7 @@ class ExportArchiveTest {
         rule.onNodeWithText(string(R.string.export_left_out)).assertExists()
         rule.onNodeWithText(string(R.string.export_without_contacts)).assertExists()
         // no video in the archive, nothing to warn about
-        rule.onNodeWithText("cannot be taken out", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("To take", substring = true).assertDoesNotExist()
 
         rule.onNode(isToggleable()).performScrollTo().performClick()
         rule.waitFor { core { it.archiveContacts() } }
