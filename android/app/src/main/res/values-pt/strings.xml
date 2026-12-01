@@ -258,7 +258,12 @@
     <string name="rename_local_archive">Renomear</string>
     <string name="local_archive_in_use">Em uso</string>
     <string name="delete_local_archive">Excluir o arquivo</string>
-    <string name="delete_local_archive_text">Excluir “%1$s” e tudo o que contém: equipes, jogos e scouting. Os vídeos no telefone permanecem.</string>
+    <string name="delete_local_archive_text">Excluir “%1$s” e tudo o que contém: equipes, jogos e scouting. Os vídeos guardados em outras pastas permanecem.</string>
+    <string name="delete_local_archive_no_videos">Nenhum vídeo no arquivo.</string>
+    <plurals name="delete_local_archive_videos">
+        <item quantity="one">Também %1$d vídeo no arquivo (%2$s).</item>
+        <item quantity="other">Também %1$d vídeos no arquivo (%2$s).</item>
+    </plurals>
     <string name="delete_local_archive_name">Para confirmar, escreva o nome: “%1$s”</string>
     <string name="collect_videos">Reunir os vídeos</string>
     <string name="collect_ask">A copiar para o arquivo: %1$s, de %2$s, %3$s no total (%4$s livres).</string>

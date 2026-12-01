@@ -1,5 +1,6 @@
 package io.github.naighes.scout4all
 
+import android.text.format.Formatter
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -130,6 +131,27 @@ class LocalArchivesTest {
         rule.waitFor { names().size == 1 }
         assertFalse(folder.exists())
         rule.onNodeWithText("Beach").assertDoesNotExist()
+    }
+
+    @Test
+    fun theDeletionTellsHowManyVideosGoAndWhatTheyWeigh() {
+        core { it.createLocalArchive("Beach") }
+        core { it.createLocalArchive("Indoor") }
+        val videos = File(app.filesDir, "scout4all/.archives/${idOf("Beach")}/.videos")
+        videos.mkdirs()
+        File(videos, "a.mp4").writeBytes(ByteArray(1500))
+        File(videos, "b.mp4").writeBytes(ByteArray(500))
+        show()
+        rule.waitForText("Beach")
+
+        icon(R.string.delete_local_archive, "Beach").performClick()
+        val size = Formatter.formatShortFileSize(app, 2000)
+        val gone = app.resources.getQuantityString(R.plurals.delete_local_archive_videos, 2, 2, size)
+        rule.waitForText(gone, substring = true)
+        touch(string(R.string.cancel))
+
+        icon(R.string.delete_local_archive, "Indoor").performClick()
+        rule.waitForText(string(R.string.delete_local_archive_no_videos), substring = true)
     }
 
     @Test

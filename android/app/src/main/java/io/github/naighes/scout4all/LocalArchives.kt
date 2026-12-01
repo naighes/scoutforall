@@ -1,5 +1,6 @@
 package io.github.naighes.scout4all
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.naighes.scout4all.core.LocalArchiveEntry
+import io.github.naighes.scout4all.core.LocalArchiveVideos
 import io.github.naighes.scout4all.core.MobileException
 import kotlinx.coroutines.launch
 
@@ -140,7 +143,7 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
                 }
                 s.archives.firstOrNull { it.id != null && it.id == deleting }?.let { archive ->
                     TypedDeletionDialog(
-                        archive.name,
+                        archive,
                         onConfirm = {
                             deleting = null
                             scope.launch {
@@ -153,6 +156,10 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
                             }
                         },
                         onDismiss = { deleting = null },
+                        onFailed = {
+                            deleting = null
+                            error = it
+                        },
                     )
                 }
             }
@@ -251,13 +258,42 @@ private fun NameDialog(renamed: LocalArchiveEntry?, onSaved: () -> Unit, onDismi
     )
 }
 
-/** An archive is deleted only once its name is written. */
+/** How many videos go with the archive, and what they weigh. */
 @Composable
-private fun TypedDeletionDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun videosGone(videos: LocalArchiveVideos): String = when (val count = videos.count.toInt()) {
+    0 -> stringResource(R.string.delete_local_archive_no_videos)
+    else -> pluralStringResource(
+        R.plurals.delete_local_archive_videos,
+        count,
+        count,
+        Formatter.formatShortFileSize(LocalContext.current, videos.bytes.toLong()),
+    )
+}
+
+/** An archive is deleted only once its name is written, and once told what
+ * videos go with it: nothing is asked before they're counted. */
+@Composable
+private fun TypedDeletionDialog(
+    archive: LocalArchiveEntry,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    onFailed: (String) -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as Scout4AllApplication
+    val videos by produceState<LocalArchiveVideos?>(null, archive.id) {
+        value = try {
+            app.core { core -> archive.id?.let(core::localArchiveVideos) }
+        } catch (e: MobileException) {
+            onFailed(e.reason)
+            null
+        }
+    }
+    val counted = videos ?: return
+    val name = archive.name
     var written by rememberSaveable { mutableStateOf("") }
     val named = sameName(written, name)
     DeletionDialog(
-        stringResource(R.string.delete_local_archive_text, name),
+        "${stringResource(R.string.delete_local_archive_text, name)}\n\n${videosGone(counted)}",
         onConfirm = onConfirm,
         onDismiss = onDismiss,
         confirm = stringResource(R.string.delete_local_archive),

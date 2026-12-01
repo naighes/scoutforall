@@ -257,7 +257,11 @@
     <string name="rename_local_archive">名前を変更</string>
     <string name="local_archive_in_use">使用中</string>
     <string name="delete_local_archive">アーカイブを削除</string>
-    <string name="delete_local_archive_text">「%1$s」とその中のすべて（チーム、試合、スカウティング）を削除しますか？ スマートフォンの動画は残ります。</string>
+    <string name="delete_local_archive_text">「%1$s」とその中のすべて（チーム、試合、スカウティング）を削除しますか？ 他のフォルダーに保存した動画は残ります。</string>
+    <string name="delete_local_archive_no_videos">アーカイブに動画はありません。</string>
+    <plurals name="delete_local_archive_videos">
+        <item quantity="other">アーカイブ内の動画%1$d本（%2$s）も削除されます。</item>
+    </plurals>
     <string name="delete_local_archive_name">確認のため、名前「%1$s」を入力してください</string>
     <string name="collect_videos">動画を集める</string>
     <string name="collect_ask">アーカイブにコピーするのは%1$s（%2$sで使用）、合計%3$sです（空き容量%4$s）。</string>

@@ -259,7 +259,12 @@
     <string name="rename_local_archive">Rename</string>
     <string name="local_archive_in_use">In use</string>
     <string name="delete_local_archive">Delete the archive</string>
-    <string name="delete_local_archive_text">Delete “%1$s” and all it holds: teams, matches and scouting. The videos on the phone stay.</string>
+    <string name="delete_local_archive_text">Delete “%1$s” and all it holds: teams, matches and scouting. The videos kept in other folders stay.</string>
+    <string name="delete_local_archive_no_videos">No video in the archive.</string>
+    <plurals name="delete_local_archive_videos">
+        <item quantity="one">Also %1$d video in the archive (%2$s).</item>
+        <item quantity="other">Also %1$d videos in the archive (%2$s).</item>
+    </plurals>
     <string name="delete_local_archive_name">To confirm, write the name: “%1$s”</string>
     <string name="collect_videos">Collect the videos</string>
     <string name="collect_ask">To copy into the archive: %1$s, used by %2$s, %3$s in all (%4$s free).</string>

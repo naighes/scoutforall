@@ -260,7 +260,14 @@
     <string name="rename_local_archive">Zmień nazwę</string>
     <string name="local_archive_in_use">W użyciu</string>
     <string name="delete_local_archive">Usuń archiwum</string>
-    <string name="delete_local_archive_text">Usunąć „%1$s” z całą zawartością: drużynami, meczami i scoutingiem? Nagrania w telefonie zostają.</string>
+    <string name="delete_local_archive_text">Usunąć „%1$s” z całą zawartością: drużynami, meczami i scoutingiem? Nagrania w innych folderach zostają.</string>
+    <string name="delete_local_archive_no_videos">Brak nagrań w archiwum.</string>
+    <plurals name="delete_local_archive_videos">
+        <item quantity="one">Także %1$d nagranie w archiwum (%2$s).</item>
+        <item quantity="few">Także %1$d nagrania w archiwum (%2$s).</item>
+        <item quantity="many">Także %1$d nagrań w archiwum (%2$s).</item>
+        <item quantity="other">Także %1$d nagrania w archiwum (%2$s).</item>
+    </plurals>
     <string name="delete_local_archive_name">Aby potwierdzić, wpisz nazwę: „%1$s”</string>
     <string name="collect_videos">Zbierz nagrania</string>
     <string name="collect_ask">Do skopiowania do archiwum: %1$s (%2$s), razem %3$s (wolne: %4$s).</string>
