@@ -1999,7 +1999,7 @@ impl App {
         let content = match self.failure() {
             Some(why) => notice::dialog(
                 content,
-                &notice::Notice::error(why.clone()),
+                &notice::Notice::refused_or_failed(s, why),
                 s,
                 Message::Dismiss,
                 c,
