@@ -4,6 +4,7 @@
 
 use {
     crate::{
+        archive_copy_out::{self, CopyOut},
         archive_export::{self, ArchiveExport},
         archive_import::{self, ArchiveImport},
         archive_relink::{self, ArchiveRelink},
@@ -52,6 +53,9 @@ pub enum Message {
     /// would be found, to confirm
     Relink,
     RelinkAnswer(archive_relink::Answer),
+    /// the videos copied out of the open archive: what there is, to confirm
+    CopyOut,
+    CopyOutAnswer(archive_copy_out::Answer),
     /// the open archive exported: what goes in the file, to confirm
     Export,
     ExportAnswer(archive_export::Answer),
@@ -73,6 +77,8 @@ pub enum Outcome {
     PickArchive,
     /// the folder of the missing videos to choose
     PickRelinkFolder,
+    /// the folder to copy the videos out to
+    PickCopyFolder,
     /// the file of the open archive made: to share, or to save
     Exported {
         file: ExportedArchive,
@@ -133,6 +139,7 @@ pub struct ArchiveList {
     deletion: Option<Deletion>,
     collect: Option<Collect>,
     relink: Option<ArchiveRelink>,
+    copy_out: Option<CopyOut>,
     export: Option<ArchiveExport>,
     import: Option<ArchiveImport>,
     /// why the videos can't be collected or found again now
@@ -153,6 +160,7 @@ impl ArchiveList {
             deletion: None,
             collect: None,
             relink: None,
+            copy_out: None,
             export: None,
             import: None,
             held: None,
@@ -185,6 +193,7 @@ impl ArchiveList {
         self.deletion.is_some()
             || self.collect.is_some()
             || self.relink.is_some()
+            || self.copy_out.is_some()
             || self.export.is_some()
             || self.import.is_some()
     }
@@ -192,7 +201,8 @@ impl ArchiveList {
     /// The videos being copied or an archive being exported or imported:
     /// not to be left behind. Which, in words.
     pub fn busy(&self, s: &Strings) -> Option<&'static str> {
-        let collecting = self.collect.as_ref().is_some_and(Collect::running);
+        let collecting = self.collect.as_ref().is_some_and(Collect::running)
+            || self.copy_out.as_ref().is_some_and(CopyOut::running);
         let exporting = self.export.as_ref().is_some_and(ArchiveExport::running);
         let importing = self.import.as_ref().is_some_and(ArchiveImport::running);
         match (collecting, exporting, importing) {
@@ -216,6 +226,7 @@ impl ArchiveList {
         self.deletion = None;
         self.collect.take_if(|c| !c.running());
         self.relink = None;
+        self.copy_out.take_if(|c| !c.running());
         self.export.take_if(|e| !e.running());
         self.import.take_if(|i| !i.running());
     }
@@ -390,6 +401,37 @@ impl ArchiveList {
         Outcome::Stay
     }
 
+    fn ask_copy_out(&mut self) {
+        match self.held {
+            Some(why) => self.error = Some(why.to_string()),
+            None => match CopyOut::ask(&self.core) {
+                Ok(copy) => self.copy_out = Some(copy),
+                Err(e) => self.error = Some(e),
+            },
+        }
+    }
+
+    /// The folder chosen, none when left: the videos copied into it.
+    pub fn copy_folder(&mut self, folder: Option<PathBuf>) {
+        if let (Some(copy), Some(folder)) = (&mut self.copy_out, folder) {
+            copy.start(&self.core, folder);
+        }
+    }
+
+    /// Running, only stopped, as `close_collect`.
+    fn answer_copy_out(&mut self, answer: archive_copy_out::Answer) -> Outcome {
+        let Some(copy) = &self.copy_out else {
+            return Outcome::Stay;
+        };
+        match answer {
+            archive_copy_out::Answer::Folder if copy.startable() => return Outcome::PickCopyFolder,
+            archive_copy_out::Answer::Folder => {}
+            archive_copy_out::Answer::Close if copy.running() => copy.cancel(),
+            archive_copy_out::Answer::Close => self.copy_out = None,
+        }
+        Outcome::Stay
+    }
+
     /// Running, only stopped: how it ended is still to be said.
     fn close_collect(&mut self) {
         match &self.collect {
@@ -401,6 +443,9 @@ impl ArchiveList {
     fn tick(&mut self) -> Outcome {
         if let Some(collect) = &mut self.collect {
             self.repointed |= collect.finished();
+        }
+        if let Some(copy) = &mut self.copy_out {
+            copy.finished();
         }
         let imported = self.import.as_mut().and_then(|i| i.tick(&self.core));
         self.import_over(imported);
@@ -517,6 +562,14 @@ impl ArchiveList {
             }
             return Outcome::Stay;
         }
+        // the videos copied out take only their answers
+        if self.copy_out.is_some() {
+            return match message {
+                Message::CopyOutAnswer(answer) => self.answer_copy_out(answer),
+                Message::Tick => self.tick(),
+                _ => Outcome::Stay,
+            };
+        }
         // the videos found again take only their answers
         if self.relink.is_some() {
             return match message {
@@ -554,6 +607,10 @@ impl ArchiveList {
             }
             (Message::Collect, None) => {
                 self.ask_collect();
+                Outcome::Stay
+            }
+            (Message::CopyOut, None) => {
+                self.ask_copy_out();
                 Outcome::Stay
             }
             (Message::Relink, None) => {
@@ -606,6 +663,12 @@ impl ArchiveList {
             }
             return Outcome::Stay;
         }
+        if let Some(copy) = &self.copy_out {
+            return match copy.key(ck) {
+                Some(answer) => self.answer_copy_out(answer),
+                None => Outcome::Stay,
+            };
+        }
         if let Some(relink) = &self.relink {
             return match relink.key(ck) {
                 Some(answer) => self.answer_relink(answer),
@@ -625,6 +688,7 @@ impl ArchiveList {
             k if k == key!(e) => self.rename(s, self.selected),
             k if k == key!(v) => self.ask_collect(),
             k if k == key!(l) => self.ask_relink(),
+            k if k == key!(o) => self.ask_copy_out(),
             k if k == key!(x) => self.ask_export(),
             k if k == key!(backspace) || k == key!(delete) => self.ask_deletion(s, self.selected),
             _ => {}
@@ -666,6 +730,9 @@ impl ArchiveList {
                 .map(|(key, what)| (key.to_string(), what.to_string()))
                 .collect();
         }
+        if let Some(copy) = &self.copy_out {
+            return copy.hints(s);
+        }
         if let Some(relink) = &self.relink {
             return relink.hints(s);
         }
@@ -682,6 +749,7 @@ impl ArchiveList {
             ("⌫", s.delete_archive),
             // of the open one, whatever the row
             ("v", s.collect_videos),
+            ("o", s.copy_videos_out),
             ("l", s.relink_archive),
             ("x", s.export_local_archive),
             ("Esc", s.back),
@@ -718,6 +786,9 @@ impl ArchiveList {
         if let Some(collect) = &self.collect {
             return collect.view(s, c, Message::StartCollect, Message::CloseCollect);
         }
+        if let Some(copy) = &self.copy_out {
+            return copy.view(s, c).map(Message::CopyOutAnswer);
+        }
         if let Some(relink) = &self.relink {
             return relink.view(s, c).map(Message::RelinkAnswer);
         }
@@ -751,16 +822,18 @@ impl ArchiveList {
                     c,
                 )
             });
-            let collect = archive
-                .open
-                .then(|| ui::pill(s.collect_videos, false, Some(Message::Collect), c));
-            let relink = archive
-                .open
-                .then(|| ui::pill(s.relink_archive, false, Some(Message::Relink), c));
-            let export = archive
-                .open
-                .then(|| ui::pill(s.export_local_archive, false, Some(Message::Export), c));
-            row![ui::box_row(
+            // of the open one, under its row: too many to stand beside it
+            let actions = archive.open.then(|| {
+                row![
+                    ui::pill(s.collect_videos, false, Some(Message::Collect), c),
+                    ui::pill(s.copy_videos_out, false, Some(Message::CopyOut), c),
+                    ui::pill(s.relink_archive, false, Some(Message::Relink), c),
+                    ui::pill(s.export_local_archive, false, Some(Message::Export), c),
+                ]
+                .spacing(8)
+                .wrap()
+            });
+            let line = row![ui::box_row(
                 ui::initials(
                     archive
                         .name
@@ -783,14 +856,11 @@ impl ArchiveList {
                 Message::Choose(i),
                 c,
             ),]
-            .push(collect)
-            .push(relink)
-            .push(export)
             .push(rename)
             .push(delete)
             .spacing(4)
-            .align_y(Alignment::Center)
-            .into()
+            .align_y(Alignment::Center);
+            Column::new().push(line).push(actions).spacing(6).into()
         });
         let list = scrollable(
             Column::with_children(rows)
@@ -965,6 +1035,50 @@ mod tests {
 
     fn collecting(list: &ArchiveList) -> bool {
         list.busy(strings(LanguageEnum::It)).is_some()
+    }
+
+    /// Said first what there is, the folder asked, the copies made there and
+    /// told; nothing to copy, nothing asked.
+    #[test]
+    fn the_videos_of_the_archive_copied_out_to_the_folder_chosen() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let empty = tempfile::tempdir().unwrap();
+        let mut nothing = list(&empty);
+        nothing.key(s, key!(o));
+        let told = nothing.copy_out.as_ref().map(|c| c.said(s)).unwrap();
+        assert_eq!(told, [(Level::Info, s.copy_out_nothing.to_string())]);
+        assert_eq!(nothing.key(s, key!(enter)), Outcome::Stay);
+
+        // the folder of the default archive is the one of the data
+        let held = dir.path().join(".videos");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("gara.mp4"), b"video").unwrap();
+        let mut list = with_videos(&dir, &[&held.join("gara.mp4")]);
+        let out = tempfile::tempdir().unwrap();
+
+        list.key(s, key!(o));
+        assert!(list.confirming() && !collecting(&list));
+        assert_eq!(list.key(s, key!(enter)), Outcome::PickCopyFolder);
+        list.copy_folder(None);
+        assert!(!collecting(&list));
+        list.copy_folder(Some(out.path().to_path_buf()));
+        while collecting(&list) {
+            list.update(s, Message::Tick);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+
+        assert_eq!(
+            std::fs::read(out.path().join("gara.mp4")).unwrap(),
+            b"video"
+        );
+        let told = list.copy_out.as_ref().map(|c| c.said(s)).unwrap();
+        assert!(
+            told.iter().all(|(level, _)| *level == Level::Info),
+            "{told:?}"
+        );
+        list.key(s, key!(enter));
+        assert!(!list.confirming());
     }
 
     #[test]

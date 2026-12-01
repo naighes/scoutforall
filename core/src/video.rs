@@ -286,10 +286,20 @@ pub fn users_of<'a>(
 /// The files outside the archive among `uses`, the ones to collect into it:
 /// each once, by its first use (`users_of` tells all its matches).
 pub fn outside<'a>(archive_folder: &Path, uses: &'a [VideoUse]) -> Vec<&'a VideoUse> {
+    files_where(archive_folder, uses, false)
+}
+
+/// The files of the archive among `uses`, the ones to copy out of it, as
+/// `outside`.
+pub fn inside<'a>(archive_folder: &Path, uses: &'a [VideoUse]) -> Vec<&'a VideoUse> {
+    files_where(archive_folder, uses, true)
+}
+
+fn files_where<'a>(archive_folder: &Path, uses: &'a [VideoUse], held: bool) -> Vec<&'a VideoUse> {
     let mut seen = HashSet::new();
     uses.iter()
         .filter(|u| {
-            !in_archive(archive_folder, &u.path)
+            in_archive(archive_folder, &u.path) == held
                 && seen.insert(resolved_path(archive_folder, &u.path))
         })
         .collect()

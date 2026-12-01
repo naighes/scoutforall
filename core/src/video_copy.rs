@@ -1,6 +1,7 @@
-//! A video copied into its archive (`layout::VIDEOS`): written beside the
-//! others under a temporary name, read back and compared with the original,
-//! and only then given its name. The original is only read.
+//! A video copied into its archive (`layout::VIDEOS`), or out of it into a
+//! folder: written beside the others under a temporary name, read back and
+//! compared with the original, and only then given its name. The original is
+//! only read.
 //!
 //! One copy at a time: a new one removes what the ones cut short left.
 
@@ -115,13 +116,38 @@ fn numbered(name: &str) -> impl Iterator<Item = String> {
     std::iter::once(name).chain((2u32..).map(move |n| format!("{stem} ({n}){extension}")))
 }
 
-/// The files of the archive with the name of a copy of `name`, up to the
-/// first free one.
-fn namesakes(archive_folder: &Path, name: &str) -> impl Iterator<Item = (String, PathBuf)> {
-    let folder = videos_folder(archive_folder);
+/// The name a copy of `name` takes beside the files named `taken`: itself,
+/// or the first of `name (2)`, `name (3)`… no one has.
+pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    numbered(name)
+        .find(|n| !taken(n))
+        .unwrap_or_else(|| safe_name(name))
+}
+
+/// The files of `folder` with the name of a copy of `name`, up to the first
+/// free one.
+fn namesakes(folder: &Path, name: &str) -> impl Iterator<Item = (String, PathBuf)> {
+    let folder = folder.to_path_buf();
     numbered(name)
         .map(move |n| (n.clone(), folder.join(n)))
         .take_while(|(_, path)| path.symlink_metadata().is_ok())
+}
+
+/// The name of the file of `folder` with the name of a copy of `name` and
+/// the content, if any.
+fn same_in(
+    folder: &Path,
+    name: &str,
+    content: &Content,
+    proceed: &mut dyn FnMut(u64) -> bool,
+) -> Result<Option<String>, CopyError> {
+    for (candidate, path) in namesakes(folder, name) {
+        let same_size = fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == content.size);
+        if same_size && content_of(&path, proceed)? == *content {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
 }
 
 fn stored(name: &str) -> String {
@@ -131,7 +157,12 @@ fn stored(name: &str) -> String {
 /// Whether a copy of `name` of `size` bytes may be there already: then the
 /// original is worth reading to compare them (`reusable`).
 pub fn may_reuse(archive_folder: &Path, name: &str, size: u64) -> bool {
-    namesakes(archive_folder, name)
+    any_of_size(&videos_folder(archive_folder), name, size)
+}
+
+/// As `may_reuse`, for a copy into `folder`, out of the archive.
+pub fn any_of_size(folder: &Path, name: &str, size: u64) -> bool {
+    namesakes(folder, name)
         .any(|(_, path)| fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == size))
 }
 
@@ -143,18 +174,17 @@ pub fn reusable(
     content: &Content,
     proceed: &mut dyn FnMut(u64) -> bool,
 ) -> Result<Option<String>, CopyError> {
-    for (candidate, path) in namesakes(archive_folder, name) {
-        let same_size = fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == content.size);
-        if same_size && content_of(&path, proceed)? == *content {
-            return Ok(Some(stored(&candidate)));
-        }
-    }
-    Ok(None)
+    let there = same_in(&videos_folder(archive_folder), name, content, proceed)?;
+    Ok(there.map(|n| stored(&n)))
 }
 
 /// Removes what the copies cut short left.
 pub fn clean_parts(archive_folder: &Path) -> io::Result<()> {
-    let entries = match fs::read_dir(videos_folder(archive_folder)) {
+    clean(&videos_folder(archive_folder))
+}
+
+fn clean(folder: &Path) -> io::Result<()> {
+    let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
@@ -173,12 +203,15 @@ pub fn start(
     size: u64,
     free: u64,
 ) -> Result<PathBuf, CopyError> {
-    clean_parts(archive_folder)?;
+    start_in(&videos_folder(archive_folder), name, size, free)
+}
+
+fn start_in(folder: &Path, name: &str, size: u64, free: u64) -> Result<PathBuf, CopyError> {
+    clean(folder)?;
     if size > free {
         return Err(CopyError::NoSpace { needed: size, free });
     }
-    let folder = videos_folder(archive_folder);
-    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(folder)?;
     Ok(folder.join(format!("{}{PART_SUFFIX}", safe_name(name))))
 }
 
@@ -198,33 +231,48 @@ pub fn finish(
     if !ours {
         return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
     }
-    let done = verified(archive_folder, part, name, original, proceed);
+    finish_in(
+        &videos_folder(archive_folder),
+        part,
+        name,
+        original,
+        proceed,
+    )
+    .map(|n| stored(&n))
+}
+
+/// The name the copy written to `part` got in `folder`.
+fn finish_in(
+    folder: &Path,
+    part: &Path,
+    name: &str,
+    original: &Content,
+    proceed: &mut dyn FnMut(u64) -> bool,
+) -> Result<String, CopyError> {
+    let done = verified(folder, part, name, original, proceed);
     // renamed unless it failed or the copy was there already
     let _ = fs::remove_file(part);
     done
 }
 
 fn verified(
-    archive_folder: &Path,
+    folder: &Path,
     part: &Path,
     name: &str,
     original: &Content,
     proceed: &mut dyn FnMut(u64) -> bool,
 ) -> Result<String, CopyError> {
-    // on the disk before the match points to it
+    // on the disk before anything counts on it
     OpenOptions::new().write(true).open(part)?.sync_all()?;
     if content_of(part, proceed)? != *original {
         return Err(CopyError::Mismatch);
     }
-    if let Some(there) = reusable(archive_folder, name, original, proceed)? {
+    if let Some(there) = same_in(folder, name, original, proceed)? {
         return Ok(there);
     }
-    let folder = videos_folder(archive_folder);
-    let free = numbered(name)
-        .find(|n| folder.join(n).symlink_metadata().is_err())
-        .unwrap_or_else(|| safe_name(name));
+    let free = free_name(name, |n| folder.join(n).symlink_metadata().is_ok());
     fs::rename(part, folder.join(&free))?;
-    Ok(stored(&free))
+    Ok(free)
 }
 
 /// Copies `source` into the archive: the path to save. `free` bytes are
@@ -237,19 +285,32 @@ pub fn copy(
     free: u64,
     proceed: &mut dyn FnMut(u64) -> bool,
 ) -> Result<String, CopyError> {
+    copy_to(&videos_folder(archive_folder), source, name, free, proceed).map(|n| stored(&n))
+}
+
+/// Copies `source` into `folder`, out of the archive, under `name`: the name
+/// it has there, another when a different file has it already (`copy`
+/// otherwise).
+pub fn copy_to(
+    folder: &Path,
+    source: &Path,
+    name: &str,
+    free: u64,
+    proceed: &mut dyn FnMut(u64) -> bool,
+) -> Result<String, CopyError> {
     let size = fs::metadata(source)?.len();
-    if may_reuse(archive_folder, name, size) {
+    if any_of_size(folder, name, size) {
         let content = content_of(source, proceed)?;
-        if let Some(there) = reusable(archive_folder, name, &content, proceed)? {
+        if let Some(there) = same_in(folder, name, &content, proceed)? {
             return Ok(there);
         }
     }
-    let part = start(archive_folder, name, size, free)?;
+    let part = start_in(folder, name, size, free)?;
     let written = File::create(&part)
         .map_err(CopyError::from)
         .and_then(|file| pour(File::open(source)?, file, proceed));
     match written {
-        Ok(original) => finish(archive_folder, &part, name, &original, proceed),
+        Ok(original) => finish_in(folder, &part, name, &original, proceed),
         Err(e) => {
             let _ = fs::remove_file(&part);
             Err(e)
@@ -359,5 +420,35 @@ mod tests {
         let other = original(archive, "from", "a.mp4", b"first");
         assert!(finish(archive, &other, "a.mp4", &content, &mut go).is_err());
         assert!(other.exists());
+    }
+
+    /// Out of the archive: under its name, the same file there kept, a
+    /// different one left as it is; nothing left by a copy cancelled.
+    #[test]
+    fn video_copied_out_beside_the_files_of_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("out");
+        let one = original(dir.path(), "one", "a.mp4", b"first");
+        let other = original(dir.path(), "other", "a.mp4", b"other");
+        let to = |source: &Path, free| copy_to(&folder, source, "a.mp4", free, &mut go);
+        let listed = || {
+            let mut names: Vec<String> = fs::read_dir(&folder)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+
+        assert_eq!(to(&one, 5).unwrap(), "a.mp4");
+        assert_eq!(to(&one, 0).unwrap(), "a.mp4");
+        assert!(matches!(to(&other, 4), Err(CopyError::NoSpace { .. })));
+        let cancelled = copy_to(&folder, &other, "a.mp4", 5, &mut |_| false);
+        assert!(matches!(cancelled, Err(CopyError::Cancelled)));
+        assert_eq!(listed(), ["a.mp4"]);
+        assert_eq!(to(&other, 5).unwrap(), "a (2).mp4");
+        assert_eq!(fs::read(folder.join("a.mp4")).unwrap(), b"first");
+        assert_eq!(listed(), ["a (2).mp4", "a.mp4"]);
     }
 }

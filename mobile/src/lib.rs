@@ -135,6 +135,7 @@ uniffi::setup_scaffolding!();
 mod analysis;
 pub mod clock;
 pub mod collect;
+pub mod copy_out;
 pub mod relink;
 pub mod sender;
 pub use analysis::*;

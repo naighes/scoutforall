@@ -68,6 +68,7 @@ pub enum Outcome {
     PickArchive,
     /// the folder of the missing videos of the archive to choose
     PickRelinkFolder,
+    PickCopyFolder,
     /// the file of the open archive, to share or to save
     Exported {
         file: ExportedArchive,
@@ -82,6 +83,7 @@ fn archived(outcome: archive_list::Outcome) -> Outcome {
         archive_list::Outcome::Choose(archive) => Outcome::Archive(archive),
         archive_list::Outcome::PickArchive => Outcome::PickArchive,
         archive_list::Outcome::PickRelinkFolder => Outcome::PickRelinkFolder,
+        archive_list::Outcome::PickCopyFolder => Outcome::PickCopyFolder,
         archive_list::Outcome::Exported { file, share } => Outcome::Exported { file, share },
     }
 }
@@ -216,6 +218,10 @@ impl SettingsScreen {
     /// The file of a whole archive chosen: dropped if its page was left
     /// meanwhile.
     /// The folder chosen to find the missing videos of the archive in.
+    pub fn picked_copy_folder(&mut self, folder: Option<PathBuf>) {
+        self.archives.copy_folder(folder);
+    }
+
     pub fn picked_relink_folder(&mut self, folder: Option<PathBuf>) {
         self.archives.relink_folder(folder);
     }

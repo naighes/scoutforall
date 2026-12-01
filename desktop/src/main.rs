@@ -8,6 +8,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agenda;
+mod archive_copy_out;
 mod archive_export;
 mod archive_import;
 mod archive_list;
@@ -361,6 +362,8 @@ enum Message {
     ArchivePicked(Option<transfer::Picked>),
     /// the folder of the missing videos of the archive
     RelinkFolderPicked(Option<PathBuf>),
+    /// where to copy the videos of the archive out to
+    CopyFolderPicked(Option<PathBuf>),
     Importing(transfer::Message),
     Sharing(transfer::ShareMessage),
     /// the sheet of the system shown, or why not
@@ -1608,6 +1611,12 @@ impl App {
                 }
                 return Task::none();
             }
+            Message::CopyFolderPicked(folder) => {
+                if let Some(settings) = &mut self.settings {
+                    settings.picked_copy_folder(folder);
+                }
+                return Task::none();
+            }
             Message::RelinkFolderPicked(folder) => {
                 if let Some(settings) = &mut self.settings {
                     settings.picked_relink_folder(folder);
@@ -1689,6 +1698,9 @@ impl App {
             }
             Some(settings::Outcome::PickArchive) => {
                 return Task::perform(transfer::pick_archive(s.archives), Message::ArchivePicked);
+            }
+            Some(settings::Outcome::PickCopyFolder) => {
+                return Task::perform(pick_folder(), Message::CopyFolderPicked);
             }
             Some(settings::Outcome::PickRelinkFolder) => {
                 return Task::perform(pick_folder(), Message::RelinkFolderPicked);
