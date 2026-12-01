@@ -111,6 +111,11 @@ pub fn scrolling(ck: KeyCombination) -> Option<Scroll> {
     }
 }
 
+/// The scrollable of the text read on its own.
+pub fn reading_id() -> Id {
+    Id::new(READING)
+}
+
 /// The text read on its own, scrolled.
 pub fn scrolled<M: Send + 'static>(scroll: Scroll) -> Task<M> {
     let id = Id::new(READING);

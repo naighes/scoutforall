@@ -10,7 +10,7 @@ use {
         archive_relink::{self, ArchiveRelink},
         collect::Collect,
         form::{self, Field, Form},
-        general::Scroll,
+        general::{self, Scroll},
         live::space,
         strings::Strings,
         theme::{self, Colors, SIZE_BODY, SIZE_SMALL},
@@ -142,6 +142,8 @@ pub struct ArchiveList {
     copy_out: Option<CopyOut>,
     export: Option<ArchiveExport>,
     import: Option<ArchiveImport>,
+    /// what a key asks of the text of a dialog about the videos
+    scroll: Option<Scroll>,
     /// why the videos can't be collected or found again now
     held: Option<&'static str>,
     /// matches point to copies made or files found here: what's open has
@@ -163,6 +165,7 @@ impl ArchiveList {
             copy_out: None,
             export: None,
             import: None,
+            scroll: None,
             held: None,
             repointed: false,
             error: None,
@@ -246,7 +249,8 @@ impl ArchiveList {
 
     /// What a key asks of the terms of an import.
     pub fn take_scroll(&mut self) -> Option<Scroll> {
-        self.import.as_mut().and_then(ArchiveImport::take_scroll)
+        let import = self.import.as_mut().and_then(ArchiveImport::take_scroll);
+        self.scroll.take().or(import)
     }
 
     /// The file chosen to import: not while something else is being asked.
@@ -659,20 +663,26 @@ impl ArchiveList {
                 }
                 (k, Collect::Over { .. }) if k == key!(enter) => self.close_collect(),
                 (k, _) if k == BACK_KEY => self.close_collect(),
-                _ => {}
+                (k, _) => self.scroll = general::scrolling(k),
             }
             return Outcome::Stay;
         }
         if let Some(copy) = &self.copy_out {
             return match copy.key(ck) {
                 Some(answer) => self.answer_copy_out(answer),
-                None => Outcome::Stay,
+                None => {
+                    self.scroll = general::scrolling(ck);
+                    Outcome::Stay
+                }
             };
         }
         if let Some(relink) = &self.relink {
             return match relink.key(ck) {
                 Some(answer) => self.answer_relink(answer),
-                None => Outcome::Stay,
+                None => {
+                    self.scroll = general::scrolling(ck);
+                    Outcome::Stay
+                }
             };
         }
         let count = self.listed.len();
@@ -723,18 +733,28 @@ impl ArchiveList {
                 Collect::Over { .. } => s.close,
                 _ => s.cancel,
             };
-            return enter
-                .map(|what| ("Enter", what))
+            return general::scrolling_hints()
                 .into_iter()
-                .chain([("Esc", back)])
-                .map(|(key, what)| (key.to_string(), what.to_string()))
+                .chain(
+                    enter
+                        .map(|what| ("Enter", what))
+                        .into_iter()
+                        .chain([("Esc", back)])
+                        .map(|(key, what)| (key.to_string(), what.to_string())),
+                )
                 .collect();
         }
         if let Some(copy) = &self.copy_out {
-            return copy.hints(s);
+            return general::scrolling_hints()
+                .into_iter()
+                .chain(copy.hints(s))
+                .collect();
         }
         if let Some(relink) = &self.relink {
-            return relink.hints(s);
+            return general::scrolling_hints()
+                .into_iter()
+                .chain(relink.hints(s))
+                .collect();
         }
         let selected = self.listed.get(self.selected);
         let created = selected.is_some_and(|a| a.id.is_some());
@@ -1400,6 +1420,38 @@ mod tests {
         assert!(list.hints(s).iter().all(|(key, _)| key != "Enter"));
         list.update(s, Message::RelinkAnswer(archive_relink::Answer::Close));
         assert!(!list.confirming());
+    }
+
+    /// The text of the dialogs about the videos is long: the keys scroll it,
+    /// and the bar tells so.
+    #[test]
+    fn the_dialogs_about_the_videos_scroll_from_the_keyboard() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let original = outside.path().join("gara.mp4");
+        std::fs::write(&original, b"video").unwrap();
+        let mut list = with_videos(&dir, &[&original, &outside.path().join("lost.mp4")]);
+        let scrolls = |list: &mut ArchiveList| {
+            list.key(s, key!(down));
+            list.take_scroll() == Some(Scroll::By(40.0))
+        };
+
+        // what is asked, and the end of the collecting
+        list.key(s, key!(v));
+        assert!(scrolls(&mut list));
+        assert!(list.hints(s).iter().any(|(k, _)| k.contains("PgUp")));
+        list.key(s, key!(enter));
+        done(&mut list, s);
+        assert!(matches!(list.collect, Some(Collect::Over { .. })));
+        assert!(scrolls(&mut list));
+        list.key(s, key!(enter));
+
+        // the preview of the relink
+        list.key(s, key!(l));
+        assert!(list.relink.is_some());
+        assert!(scrolls(&mut list));
+        assert!(list.hints(s).iter().any(|(k, _)| k.contains("PgUp")));
     }
 
     #[test]

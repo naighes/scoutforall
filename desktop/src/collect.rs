@@ -6,6 +6,7 @@
 use {
     crate::{
         archive_list::size,
+        general,
         live::space,
         notice::{self, Level},
         strings::Strings,
@@ -151,14 +152,17 @@ pub(crate) fn banners<'a, M: 'a>(lines: Vec<(Level, String)>, c: Colors) -> Elem
     let lines = lines
         .into_iter()
         .map(|(level, line)| notice::banner(level, &line, c));
-    container(scrollable(
-        Column::with_children(lines)
-            .spacing(10)
-            .padding(iced::Padding {
-                right: 14.0,
-                ..iced::Padding::ZERO
-            }),
-    ))
+    container(
+        scrollable(
+            Column::with_children(lines)
+                .spacing(10)
+                .padding(iced::Padding {
+                    right: 14.0,
+                    ..iced::Padding::ZERO
+                }),
+        )
+        .id(general::reading_id()),
+    )
     .max_height(360)
     .into()
 }
