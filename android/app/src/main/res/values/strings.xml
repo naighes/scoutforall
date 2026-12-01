@@ -521,7 +521,7 @@
     <string name="video_not_copied">Not copied: %1$s</string>
     <string name="video_not_copied_not_added">Not copied, so not added: %1$s</string>
     <string name="video_copied_originals">Copied into the archive. The originals have not been touched: %1$s</string>
-    <string name="video_used_by">%1$s is also used by: %2$s</string>
+    <string name="video_used_by">“%1$s” is also used by: %2$s</string>
     <string name="video_move_earlier">Earlier</string>
     <string name="video_move_later">Later</string>
     <string name="video_remove_file">Take out of the video</string>

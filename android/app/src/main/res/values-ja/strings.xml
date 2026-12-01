@@ -515,7 +515,7 @@
     <string name="video_not_copied">コピーできませんでした: %1$s</string>
     <string name="video_not_copied_not_added">コピーできなかったため追加していません: %1$s</string>
     <string name="video_copied_originals">アーカイブにコピーしました。元のファイルは変更していません: %1$s</string>
-    <string name="video_used_by">%1$sは次でも使われています: %2$s</string>
+    <string name="video_used_by">“%1$s”は次でも使われています: %2$s</string>
     <string name="video_move_earlier">前へ</string>
     <string name="video_move_later">後へ</string>
     <string name="video_remove_file">ビデオから外す</string>
