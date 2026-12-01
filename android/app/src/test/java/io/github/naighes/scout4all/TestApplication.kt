@@ -1,11 +1,13 @@
 package io.github.naighes.scout4all
 
+import androidx.core.content.FileProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.naighes.scout4all.core.Clock
 import io.github.naighes.scout4all.core.ProjectLinks
 import io.github.naighes.scout4all.core.Scout4All
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import org.robolectric.util.ReflectionHelpers
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -49,6 +51,10 @@ open class TestApplication : Scout4AllApplication() {
     }
 
     override fun onCreate() {
+        // FileProvider keeps the folders of the first file shared, in a
+        // static: Robolectric keeps it across the tests, each with folders
+        // of its own
+        ReflectionHelpers.getStaticField<MutableMap<String, *>>(FileProvider::class.java, "sCache").clear()
         WorkManagerTestInitHelper.initializeTestWorkManager(this)
         super.onCreate()
     }
