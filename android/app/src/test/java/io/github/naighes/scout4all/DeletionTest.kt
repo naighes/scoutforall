@@ -123,6 +123,8 @@ class DeletionTest {
         rule.onNode(hasText(string(R.string.matches)) and hasClickAction()).performClick()
         rule.waitForText(string(R.string.unreadable_match))
         rule.onNodeWithText(string(R.string.unreadable_match)).performClick()
+        // asked once the videos of the match are known
+        rule.waitForText(string(R.string.delete))
         rule.onNodeWithText(string(R.string.delete)).performClick()
         rule.waitForText(string(R.string.no_matches))
         assertEquals(emptyList<MatchListing>(), core { it.matches(team) })

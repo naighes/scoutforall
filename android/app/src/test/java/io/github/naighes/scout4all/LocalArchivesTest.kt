@@ -119,6 +119,8 @@ class LocalArchivesTest {
         val confirm = hasText(string(R.string.delete_local_archive)) and hasClickAction()
 
         icon(R.string.delete_local_archive, "Beach").performClick()
+        // asked once its videos are counted
+        rule.waitForText(string(R.string.delete_local_archive_name, "Beach"))
         listOf("", "Beac").forEach { written ->
             write(written)
             rule.onNode(confirm).assertIsNotEnabled()
