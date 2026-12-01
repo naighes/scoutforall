@@ -995,7 +995,7 @@ private fun FilesPanel(model: VideoModel, chooseFiles: () -> Unit, chooseFolder:
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("${i + 1}. ${f.name}", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${i + 1}. ${f.name}", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     listOfNotNull(f.start, f.durationMs?.let { videoClock(it) }).joinToString(" · ").ifEmpty { "–" },
                     style = MaterialTheme.typography.labelMedium,

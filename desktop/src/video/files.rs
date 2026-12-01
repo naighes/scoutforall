@@ -106,7 +106,10 @@ pub fn view<'a>(
                 .size(SIZE_SMALL)
                 .color(c.muted)
                 .width(Length::Fixed(24.0)),
-            text(name(f)).size(SIZE_SMALL).width(Length::Fill),
+            text(name(f))
+                .size(SIZE_SMALL)
+                .width(Length::Fill)
+                .wrapping(text::Wrapping::WordOrGlyph),
             text(format!("{start} · {length}"))
                 .size(SIZE_SMALL)
                 .color(c.muted),
@@ -143,14 +146,21 @@ pub fn band<'a>(files: &[VideoFile], durations_ms: &[u64], c: Colors) -> Element
             _ => c.button,
         };
         let portion = u16::try_from((d / 1000).clamp(1, u64::from(u16::MAX))).unwrap_or(1);
-        container(text(label).size(11).color(c.muted))
-            .padding([1, 6])
-            .width(Length::FillPortion(portion))
-            .style(move |_| container::Style {
-                background: Some(shade.into()),
-                ..container::Style::default()
-            })
-            .into()
+        // cut at its part: never over the next one
+        container(
+            text(label)
+                .size(11)
+                .color(c.muted)
+                .wrapping(text::Wrapping::None),
+        )
+        .clip(true)
+        .padding([1, 6])
+        .width(Length::FillPortion(portion))
+        .style(move |_| container::Style {
+            background: Some(shade.into()),
+            ..container::Style::default()
+        })
+        .into()
     });
     Row::with_children(parts).spacing(2).into()
 }

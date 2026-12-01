@@ -99,7 +99,9 @@ fn callout<'a, M: 'a>(
             text(ui::capitalized(what))
                 .size(size)
                 .color(c.text)
-                .shaping(text::Shaping::Advanced),
+                .shaping(text::Shaping::Advanced)
+                // a file name without spaces breaks too, not cut away
+                .wrapping(text::Wrapping::WordOrGlyph),
         ]
         .spacing(8)
         .align_y(Alignment::Center),

@@ -1119,7 +1119,10 @@ const BOTTOM_LINE: f32 = 36.0 - 2.0 * BOTTOM_PADDING;
 
 /// Plain text of the body.
 pub fn body<'a>(s: impl ToString) -> iced::widget::Text<'a> {
-    text(s.to_string()).size(SIZE_BODY)
+    text(s.to_string())
+        .size(SIZE_BODY)
+        // a file name without spaces breaks too, not cut away
+        .wrapping(text::Wrapping::WordOrGlyph)
 }
 
 /// How wide a letter of the body is: the font is monospaced, its letters
