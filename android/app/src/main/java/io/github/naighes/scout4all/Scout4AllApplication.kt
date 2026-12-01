@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
 import android.telephony.TelephonyManager
 import io.github.naighes.scout4all.core.Clock
 import io.github.naighes.scout4all.core.InternalException
@@ -60,6 +63,14 @@ open class Scout4AllApplication : Application() {
 
     /** The bytes left where the archives are. */
     open fun freeSpace(): Long = filesDir.usableSpace
+
+    /** The bytes left on the disk of an open file, as in a folder chosen by
+     * the user; none when it isn't on one (a pipe, a virtual file). */
+    open fun freeSpaceOf(file: ParcelFileDescriptor): Long? = try {
+        Os.fstatvfs(file.fileDescriptor).takeIf { it.f_blocks > 0 }?.let { it.f_bavail * it.f_frsize }
+    } catch (_: ErrnoException) {
+        null
+    }
 
     /** The core on the data of `dataDir`, with the server the app was built
      * with. */

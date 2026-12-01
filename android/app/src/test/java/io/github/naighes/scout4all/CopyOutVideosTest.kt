@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import android.text.format.Formatter
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
 import androidx.compose.ui.test.hasText
@@ -184,6 +185,26 @@ class CopyOutVideosTest {
         said(string(R.string.collect_cancelled))
 
         assertEquals(emptyList<String>(), copied())
+    }
+
+    /** Without room nothing is copied, and said: a file there already takes
+     * none. */
+    @Test
+    fun notStartedWithoutRoom() {
+        aVideoInTheArchive()
+        (app as TestApplication).freeInFolder = 3
+        show()
+
+        run()
+        val size = { bytes: Long -> Formatter.formatShortFileSize(app, bytes) }
+        said(app.getString(R.string.video_copy_no_space, size(7), size(3)))
+
+        assertEquals(emptyList<String>(), copied())
+        touch(R.string.close)
+
+        File(WritableFolderTest.folder, VIDEO).writeText("a video")
+        run()
+        done()
     }
 
     @Test

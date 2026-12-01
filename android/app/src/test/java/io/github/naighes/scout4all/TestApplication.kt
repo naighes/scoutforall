@@ -1,5 +1,6 @@
 package io.github.naighes.scout4all
 
+import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.naighes.scout4all.core.Clock
@@ -34,6 +35,12 @@ open class TestApplication : Scout4AllApplication() {
     var free: Long? = null
 
     override fun freeSpace(): Long = free ?: super.freeSpace()
+
+    /** the bytes a test says are left in the folder chosen: not told
+     * otherwise */
+    var freeInFolder: Long? = null
+
+    override fun freeSpaceOf(file: ParcelFileDescriptor): Long? = freeInFolder
 
     // whatever the core of the tests was built with
     override val links: ProjectLinks

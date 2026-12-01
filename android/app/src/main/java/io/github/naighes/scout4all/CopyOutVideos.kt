@@ -52,6 +52,9 @@ sealed interface CopyOut {
         val cancelled: Boolean,
     ) : CopyOut
 
+    /** not started: no room in the folder for all of them */
+    data class NoSpace(val needed: Long, val free: Long) : CopyOut
+
     data class Failed(val why: String) : CopyOut
 }
 
@@ -72,6 +75,37 @@ private class Folder(private val app: Scout4AllApplication, private val tree: Ur
     /** What the copies cut short left. */
     fun clean() = files().filter { it.name.endsWith(PART) }.forEach {
         DocumentsContract.deleteDocument(resolver, it.uri)
+    }
+
+    /** The bytes left on the disk of the folder, asked through a file made
+     * there only for it; none when its provider doesn't tell. */
+    fun free(): Long? = try {
+        DocumentsContract.createDocument(resolver, root, ANY_TYPE, "space$PART")?.let { probe ->
+            try {
+                resolver.openFileDescriptor(probe, "w")?.use { app.freeSpaceOf(it) }
+            } finally {
+                runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+            }
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    /** The bytes of `files` not in the folder already: a file of the name,
+     * numbered or not, and of the size may be the same one. */
+    fun needed(files: List<VideoToCollect>): Long {
+        val there = files()
+        return files.sumOf { file ->
+            val size = file.size?.toLong() ?: 0L
+            val taken = mutableListOf<String>()
+            val namesakes = generateSequence {
+                val name = videoCopyName(file.name, taken)
+                there.firstOrNull { it.name == name }?.also { taken += name }
+            }
+            if (namesakes.any { sizeOf(app, it.uri.toString()) == size }) 0L else size
+        }
     }
 
     /** `file` there, under the name returned: the one of the same content
@@ -157,14 +191,32 @@ class CopyOutModel : ViewModel() {
             val renamed = mutableListOf<Pair<String, String>>()
             val failed = mutableListOf<Pair<String, String?>>()
             var cancelled = false
-            val folder = try {
-                withContext(Dispatchers.IO) { Folder(app, tree).also { it.clean() } }
+            val folder: Folder
+            val short: CopyOut.NoSpace?
+            try {
+                withContext(Dispatchers.IO) {
+                    val chosen = Folder(app, tree).also { it.clean() }
+                    val free = chosen.free()
+                    val needed = free?.let { chosen.needed(found) }
+                    chosen to if (free != null && needed != null && needed > free) {
+                        CopyOut.NoSpace(needed, free)
+                    } else {
+                        null
+                    }
+                }.let { (chosen, missing) ->
+                    folder = chosen
+                    short = missing
+                }
             } catch (e: IOException) {
                 state = CopyOut.Failed(why(e))
                 return@launch
             } catch (e: RuntimeException) {
                 // what the provider of the folder throws: gone, not writable
                 state = CopyOut.Failed(why(e))
+                return@launch
+            }
+            if (short != null) {
+                state = short
                 return@launch
             }
             for ((i, file) in found.withIndex()) {
@@ -221,6 +273,7 @@ fun CopyOutDialog(model: CopyOutModel) {
                 .takeIf { s.found.isNotEmpty() },
         )
         is CopyOut.Over -> SaidDialog(title, overSaid(s), onClose = model::close)
+        is CopyOut.NoSpace -> SaidDialog(title, listOf(noSpaceSaid(s)), onClose = model::close)
         is CopyOut.Failed -> SaidDialog(title, listOf(Notice.error(s.why)), onClose = model::close)
     }
 }
@@ -246,6 +299,13 @@ private fun askedSaid(asked: CopyOut.Asked): List<Notice> {
         else -> null
     }
     return listOfNotNull(what, missingSaid(asked.missing))
+}
+
+@Composable
+private fun noSpaceSaid(short: CopyOut.NoSpace): Notice {
+    val context = LocalContext.current
+    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
+    return Notice.error(stringResource(R.string.video_copy_no_space, size(short.needed), size(short.free)))
 }
 
 @Composable
