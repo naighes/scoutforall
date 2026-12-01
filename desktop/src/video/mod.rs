@@ -2823,78 +2823,91 @@ impl VideoScreen {
             clock(status.position_ms),
             clock(status.duration_ms)
         );
+        let playback = row![
+            ui::icon_button(
+                theme::icons::REWIND,
+                &ui::fill(s.back_seconds, std::slice::from_ref(&step)),
+                Message::Step(false),
+                false,
+                c
+            ),
+            ui::icon_button(play_icon, play, Message::PlayPause, true, c),
+            ui::icon_button(
+                theme::icons::FORWARD,
+                &ui::fill(s.forward_seconds, std::slice::from_ref(&step)),
+                Message::Step(true),
+                false,
+                c
+            ),
+            text(time).size(SIZE_SMALL).font(theme::fonts().bold),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        let overlay = ui::tip(
+            ui::pill(
+                s.match_overlay,
+                self.margins.overlay,
+                Some(Message::Overlay),
+                c,
+            ),
+            s.match_overlay_explained,
+            c,
+        );
+        let detach = ui::pill(
+            match self.detached {
+                true => s.attach_video,
+                false => s.detach_video,
+            },
+            self.detached,
+            Some(Message::Detach),
+            c,
+        );
+        let sequence = self.clips.as_ref().map(|_| {
+            ui::tip(
+                ui::pill(s.in_sequence, self.sequence, Some(Message::Sequence), c),
+                s.in_sequence_explained,
+                c,
+            )
+        });
+        let sync = (!self.events.is_empty() && self.clips.is_none()).then(|| {
+            ui::pill(
+                s.sync_title,
+                self.panel == Some(Panel::Sync),
+                Some(Message::Panel(Panel::Sync)),
+                c,
+            )
+        });
+        let clip = ui::pill(
+            &match self.clip || self.clips.is_some() {
+                true => format!("{} ✓", s.clip),
+                false => s.clip.to_string(),
+            },
+            self.panel == Some(Panel::Clip),
+            Some(Message::Panel(Panel::Clip)),
+            c,
+        );
+        let speed = row![text(s.speed).size(SIZE_SMALL).color(c.muted)]
+            .extend(speeds)
+            .spacing(6)
+            .align_y(Alignment::Center);
+        // what doesn't fit beside the playback goes on the lines below
+        let choices = [Some(overlay), Some(detach), sequence, sync, Some(clip)]
+            .into_iter()
+            .flatten()
+            .fold(row![], |choices, choice| choices.push(choice))
+            .push(speed)
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .wrap()
+            .vertical_spacing(8)
+            .align_x(Alignment::End);
         column![
             bar,
             self.spans_view(status.duration_ms, c),
             files::band(&self.files(), &self.durations(), c),
-            row![
-                ui::icon_button(
-                    theme::icons::REWIND,
-                    &ui::fill(s.back_seconds, std::slice::from_ref(&step)),
-                    Message::Step(false),
-                    false,
-                    c
-                ),
-                ui::icon_button(play_icon, play, Message::PlayPause, true, c),
-                ui::icon_button(
-                    theme::icons::FORWARD,
-                    &ui::fill(s.forward_seconds, std::slice::from_ref(&step)),
-                    Message::Step(true),
-                    false,
-                    c
-                ),
-                text(time).size(SIZE_SMALL).font(theme::fonts().bold),
-                space::horizontal(),
-                ui::tip(
-                    ui::pill(
-                        s.match_overlay,
-                        self.margins.overlay,
-                        Some(Message::Overlay),
-                        c
-                    ),
-                    s.match_overlay_explained,
-                    c
-                ),
-                ui::pill(
-                    match self.detached {
-                        true => s.attach_video,
-                        false => s.detach_video,
-                    },
-                    self.detached,
-                    Some(Message::Detach),
-                    c
-                ),
-                match self.clips {
-                    Some(_) => ui::tip(
-                        ui::pill(s.in_sequence, self.sequence, Some(Message::Sequence), c),
-                        s.in_sequence_explained,
-                        c,
-                    ),
-                    None => space::horizontal().width(0).into(),
-                },
-                match (self.events.is_empty(), &self.clips) {
-                    (false, None) => ui::pill(
-                        s.sync_title,
-                        self.panel == Some(Panel::Sync),
-                        Some(Message::Panel(Panel::Sync)),
-                        c,
-                    ),
-                    _ => space::horizontal().width(0).into(),
-                },
-                ui::pill(
-                    &match self.clip || self.clips.is_some() {
-                        true => format!("{} ✓", s.clip),
-                        false => s.clip.to_string(),
-                    },
-                    self.panel == Some(Panel::Clip),
-                    Some(Message::Panel(Panel::Clip)),
-                    c
-                ),
-                text(s.speed).size(SIZE_SMALL).color(c.muted),
-            ]
-            .extend(speeds)
-            .spacing(10)
-            .align_y(Alignment::Center),
+            row![playback, container(choices).align_right(Length::Fill)]
+                .spacing(10)
+                .align_y(Alignment::Center),
             self.montage_view(s, c),
         ]
         .spacing(8)
