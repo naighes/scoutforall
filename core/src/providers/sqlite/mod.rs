@@ -39,6 +39,7 @@ pub mod training_totals;
 pub mod upload;
 pub mod venues;
 pub mod video;
+pub mod whole_archive;
 
 use crate::errors::{AppError, IOError};
 use rusqlite::{Connection, Transaction, TransactionBehavior};

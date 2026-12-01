@@ -105,6 +105,7 @@ mod upload_queue_tests;
 mod upload_tests;
 mod video_seconds_tests;
 mod video_tests;
+mod whole_archive_tests;
 
 /// The core writes in the language it's given: the tests read English.
 pub(crate) const EN: &Labels = labels(LanguageEnum::En);
