@@ -554,7 +554,10 @@ impl Importing {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use {
+        super::*,
+        scout4all_core::{localization::labels, shapes::enums::LanguageEnum},
+    };
 
     /// The file to share: Enter shares it, `s` saves it, Esc leaves it;
     /// the other keys do nothing.
@@ -599,6 +602,28 @@ mod tests {
             ..archive
         };
         assert!(matches!(team.key(key!(m)), Some(ShareMessage::Matches)));
+    }
+
+    /// The file of a whole archive chosen where teams and matches are
+    /// imported: refused, saying where to import it.
+    #[test]
+    fn a_whole_archive_sent_to_the_page_of_the_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        let core =
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "it".into()).unwrap();
+        let picked = Picked {
+            name: "archive.zip".into(),
+            bytes: Arc::new(core.export_local_archive().unwrap().bytes),
+        };
+
+        let refused = Importing::new(&core, picked, None)
+            .err()
+            .map(|e| e.to_string());
+
+        assert_eq!(
+            refused.as_deref(),
+            Some(labels(LanguageEnum::It).whole_archive_file)
+        );
     }
 
     /// Saved where chosen: the bytes made, or a copy of the file.

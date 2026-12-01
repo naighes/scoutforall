@@ -1034,6 +1034,25 @@ mod tests {
         assert_eq!(list.listed.len(), 1);
     }
 
+    /// The file of a team or of a match refused before the terms, saying
+    /// where it is imported.
+    #[test]
+    fn the_file_of_a_match_sent_where_it_is_imported() {
+        let s = strings(LanguageEnum::It);
+        let dir = tempfile::tempdir().unwrap();
+        let (core, team, m) = crate::video::screen_tests::imported(&dir);
+        let file = core.export_match(team, m).unwrap().bytes;
+        let mut list = ArchiveList::new(core);
+
+        list.picked(s, Arc::new(file));
+        done(&mut list, s);
+        assert!(!list.confirming());
+        assert_eq!(
+            list.error.as_deref(),
+            Some(labels(LanguageEnum::It).partial_archive_file)
+        );
+    }
+
     /// A match of the default archive with a video outside it, and one
     /// gone.
     fn with_videos(dir: &tempfile::TempDir, paths: &[&std::path::Path]) -> ArchiveList {
