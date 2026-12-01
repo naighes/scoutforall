@@ -59,7 +59,7 @@ mod player_profile_tests;
 mod point_sequence_tests;
 mod point_without_cause_tests;
 mod provider_tests;
-mod rally_fuzz_tests;
+pub(crate) mod rally_fuzz_tests;
 mod rally_tests;
 mod report_tests;
 mod rules_tests;
@@ -105,6 +105,7 @@ mod upload_queue_tests;
 mod upload_tests;
 mod video_seconds_tests;
 mod video_tests;
+mod whole_archive_round_trip_tests;
 mod whole_archive_tests;
 
 /// The core writes in the language it's given: the tests read English.
