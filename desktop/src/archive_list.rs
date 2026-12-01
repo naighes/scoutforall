@@ -1380,7 +1380,9 @@ mod tests {
         let told = said(&list);
         let found = new.path().join("gara.mp4").display().to_string();
         assert!(told.contains(&found), "{told}");
-        assert!(told.contains(&ui::fill(s.relink_left, &["lost.mp4".into()])));
+        // it says which match the file is of, not only its name
+        let before = s.relink_left.split("{1}").next().unwrap_or_default();
+        assert!(told.contains(&format!("{before}lost.mp4 — Home – Visiting (")), "{told}");
         // Esc leaves everything as it was
         assert_eq!(list.key(s, BACK_KEY), Outcome::Stay);
         assert!(!list.confirming() && !list.repointed);

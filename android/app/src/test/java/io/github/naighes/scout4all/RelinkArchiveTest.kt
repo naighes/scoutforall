@@ -53,6 +53,10 @@ class RelinkArchiveTest {
 
     private fun touch(id: Int) = rule.onNodeWithText(string(id)).performClick()
 
+    /** the name, then the match it is of */
+    private fun stillMissing(name: String) =
+        app.getString(R.string.video_relink_left, "@@").substringBefore("@@") + "$name — "
+
     private fun said(text: String) = rule.waitFor {
         rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
@@ -91,13 +95,13 @@ class RelinkArchiveTest {
 
         chosen()
         rule.waitForText(string(R.string.relink_yes))
-        said(app.getString(R.string.video_relink_left, GONE))
+        said(stillMissing(GONE))
         assertEquals(before, saved(team, match))
         assertEquals(emptyList<Uri>(), app.contentResolver.persistedUriPermissions.map { it.uri })
 
         touch(R.string.relink_yes)
         said(app.resources.getQuantityString(R.plurals.video_relinked, 1, 1))
-        said(app.getString(R.string.video_relink_left, GONE))
+        said(stillMissing(GONE))
         assertEquals(listOf(found, before[1], there), saved(team, match))
         assertEquals(listOf(tree), app.contentResolver.persistedUriPermissions.map { it.uri })
     }
@@ -129,7 +133,7 @@ class RelinkArchiveTest {
 
         chosen()
 
-        said(app.getString(R.string.video_relink_left, GONE))
+        said(stillMissing(GONE))
         rule.onNodeWithText(string(R.string.relink_yes)).assertDoesNotExist()
         rule.onNodeWithText(string(R.string.close)).assertExists()
     }

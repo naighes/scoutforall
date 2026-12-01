@@ -30,7 +30,7 @@ sealed interface ArchiveRelink {
     data class Planned(val plan: RelinkPlan, val tree: Uri) : ArchiveRelink
 
     /** how many are linked again, the names still missing, why it failed */
-    data class Over(val linked: Int, val left: List<String>, val failed: String?) : ArchiveRelink
+    data class Over(val linked: Int, val left: List<MissingVideo>, val failed: String?) : ArchiveRelink
 
     data class Failed(val why: String) : ArchiveRelink
 }
@@ -79,7 +79,7 @@ class ArchiveRelinkModel : ViewModel() {
                 e.reason
             }
             val linked = if (failed == null) planned.plan.found.size else 0
-            ArchiveRelink.Over(linked, planned.plan.left.map { it.name }, failed)
+            ArchiveRelink.Over(linked, planned.plan.left, failed)
         }
     }
 
@@ -141,7 +141,7 @@ private fun relinkSaid(state: ArchiveRelink): List<Notice> = when (state) {
             val files = filesSaid(found.map { it.missing.name to it.missing.users })
             Notice.info(stringResource(R.string.relink_preview, files))
         },
-        leftSaid(state.plan.left.map { it.name }),
+        leftSaid(state.plan.left),
     )
     is ArchiveRelink.Over -> listOfNotNull(
         state.failed?.let { Notice.error(it) }
@@ -153,6 +153,9 @@ private fun relinkSaid(state: ArchiveRelink): List<Notice> = when (state) {
 
 /** The files still missing, as the user knows them. */
 @Composable
-private fun leftSaid(left: List<String>): Notice? =
+private fun leftSaid(left: List<MissingVideo>): Notice? =
     left.takeIf { it.isNotEmpty() }
-        ?.let { Notice.warning(stringResource(R.string.video_relink_left, it.joinToString())) }
+        ?.let { files ->
+            val said = filesSaid(files.map { it.name to it.users }).trim().split("\n").joinToString("; ")
+            Notice.warning(stringResource(R.string.video_relink_left, said))
+        }

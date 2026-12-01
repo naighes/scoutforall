@@ -58,8 +58,11 @@ fn missing_listed(missing: &[MissingVideo], s: &Strings) -> String {
 
 /// The files still missing, as the user knows them.
 fn left_said(left: &[MissingVideo], s: &Strings) -> Option<(Level, String)> {
-    let names: Vec<&str> = left.iter().map(|f| f.name.as_str()).collect();
-    (!names.is_empty()).then(|| (Level::Warning, ui::fill(s.relink_left, &[names.join(", ")])))
+    let files: Vec<String> = left
+        .iter()
+        .map(|f| format!("{} — {}", f.name, users_said(&f.users, s)))
+        .collect();
+    (!files.is_empty()).then(|| (Level::Warning, ui::fill(s.relink_left, &[files.join("; ")])))
 }
 
 /// Each file, where it would be found and the matches that would use it.
