@@ -5,6 +5,8 @@
 mod tests {
     use crate::{
         local_archives::{LocalArchiveError, create, delete, list, rename},
+        localization::labels,
+        shapes::enums::LanguageEnum,
         storage::{Store, StoreEntry, fs::FsStore, layout},
     };
     use uuid::Uuid;
@@ -59,6 +61,56 @@ mod tests {
             rename(&store, roma.id, "").await,
             Err(LocalArchiveError::EmptyName)
         ));
+        assert_eq!(names(&store).await, named(&["Roma"]));
+    }
+
+    #[tokio::test]
+    async fn no_two_archives_have_the_same_name() {
+        let (_dir, store) = data();
+        create(&store, "Roma").await.unwrap();
+        let ostia = create(&store, "Ostia").await.unwrap();
+
+        assert!(matches!(
+            create(&store, " ROMA ").await,
+            Err(LocalArchiveError::NameTaken)
+        ));
+        assert!(matches!(
+            rename(&store, ostia.id, "roma").await,
+            Err(LocalArchiveError::NameTaken)
+        ));
+        // its own name, written otherwise
+        rename(&store, ostia.id, "OSTIA").await.unwrap();
+
+        assert_eq!(names(&store).await, named(&["OSTIA", "Roma"]));
+    }
+
+    #[tokio::test]
+    async fn composed_and_decomposed_names_are_the_same() {
+        let (_dir, store) = data();
+        create(&store, "Citt\u{e0}").await.unwrap();
+
+        // "a" and the combining grave accent, as macOS file names have it
+        assert!(matches!(
+            create(&store, "CITTA\u{300}").await,
+            Err(LocalArchiveError::NameTaken)
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_name_of_the_default_archive_is_taken_in_every_language() {
+        let (_dir, store) = data();
+        let roma = create(&store, "Roma").await.unwrap();
+        for language in LanguageEnum::ALL {
+            let name = labels(language).main_archive.to_uppercase();
+            assert!(matches!(
+                create(&store, &name).await,
+                Err(LocalArchiveError::NameTaken)
+            ));
+            assert!(matches!(
+                rename(&store, roma.id, &name).await,
+                Err(LocalArchiveError::NameTaken)
+            ));
+        }
         assert_eq!(names(&store).await, named(&["Roma"]));
     }
 

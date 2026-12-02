@@ -252,6 +252,45 @@
     <string name="report_body">何が起きましたか？\n\n本来はどうなるはずでしたか？\n\n---\n%1$s</string>
     <string name="no_app_to_open">開けるアプリがありません</string>
     <string name="settings_not_saved">設定を保存できませんでした: %1$s</string>
+    <string name="local_archives">アーカイブ</string>
+    <string name="new_local_archive">新しいアーカイブ</string>
+    <string name="rename_local_archive">名前を変更</string>
+    <string name="local_archive_in_use">使用中</string>
+    <string name="delete_local_archive">アーカイブを削除</string>
+    <string name="delete_local_archive_text">「%1$s」とその中のすべて（チーム、試合、スカウティング）を削除しますか？ 他のフォルダーに保存した動画は残ります。</string>
+    <string name="delete_local_archive_no_videos">アーカイブに動画はありません。</string>
+    <plurals name="delete_local_archive_videos">
+        <item quantity="other">アーカイブ内の動画%1$d本（%2$s）も削除されます。</item>
+    </plurals>
+    <string name="delete_local_archive_name">確認のため、名前「%1$s」を入力してください</string>
+    <string name="export_local_archive">エクスポート</string>
+    <string name="persons">人</string>
+    <string name="export_holds">ファイルに含まれるもの</string>
+    <string name="export_also">大会、体育館、練習の予定、ロゴ、写真、アーカイブの設定、動画へのリンク（動画ファイル: %1$d）も含まれます。</string>
+    <string name="export_leaves">含まれないもの</string>
+    <string name="export_left_out">動画ファイル、削除したもの、同意した利用規約、統計の選択、アプリの設定。</string>
+    <string name="export_left_out_without_statistics">動画ファイル、削除したもの、同意した利用規約、アプリの設定。</string>
+    <string name="export_without_contacts">連絡先（メール、電話番号、出生地）はファイルに含まれません。</string>
+    <plurals name="export_videos_inside">
+        <item quantity="other">動画ファイル%1$d件はアーカイブのフォルダーにあり、書き出すファイルには含まれません。持ち運ぶには「動画をフォルダーにコピー」を使ってください。</item>
+    </plurals>
+    <string name="export_in_progress">アーカイブをエクスポートしています…</string>
+    <string name="import_local_archive">アーカイブをインポート</string>
+    <string name="import_local_archive_progress">アーカイブをインポートしています…</string>
+    <string name="copy_videos_out">動画をフォルダーにコピー</string>
+    <string name="copy_out_ask">アーカイブの外へコピーするのは%1$s（%2$sで使用）、合計%3$sです。フォルダーを選んでください（空のフォルダーを推奨）。アーカイブ内のコピーは残ります。別の端末では「動画を再リンク」でそこからファイル名で見つけられます。</string>
+    <string name="copy_out_nothing">アーカイブ内にコピーする動画はありません。</string>
+    <string name="copy_out_renamed">別のファイルが同じ名前を使っていたため、次のファイルは別の名前で保存しました（「ファイルを追加」で追加するか、再リンク時のプレビューを確認してください）: %1$s</string>
+    <string name="copying_out">フォルダーにコピー中: %1$d%%（%3$d件中%2$d件目）</string>
+    <plurals name="copy_out_done">
+        <item quantity="other">選んだフォルダーにあるファイル: %1$d件</item>
+    </plurals>
+    <string name="collect_videos">動画を集める</string>
+    <string name="collect_ask">アーカイブにコピーするのは%1$s（%2$sで使用）、合計%3$sです（空き容量%4$s）。</string>
+    <string name="collect_yes">コピー</string>
+    <string name="collect_nothing">コピーする動画はありません。試合の動画はすべてアーカイブにあります。</string>
+    <string name="collect_not_found">見つからないためそのままにします: %1$s</string>
+    <string name="collect_cancelled">中断しました。もう一度実行すると残りをコピーします。</string>
     <!-- archives -->
     <string name="export_team">チームを共有</string>
     <string name="export_match">試合を共有</string>
@@ -455,9 +494,44 @@
     <string name="video_point_lost">失点</string>
     <string name="video_direct_error">直接ミス</string>
     <string name="video_add_files">ファイルを追加</string>
+    <string name="video_relink">見つからないファイルを再リンク</string>
+    <string name="video_relink_explained">この試合の見つからないファイルが現在あるフォルダーを選んでください。ファイル名で探します（サブフォルダーは探しません）。ファイルは移動も変更もされません。</string>
+    <plurals name="video_relinked">
+        <item quantity="other">%1$d件のファイルを再リンクしました</item>
+    </plurals>
+    <string name="video_relink_left">まだ見つかりません: %1$s。フォルダー内に同じ名前のファイルが1つだけある場合に見つかります。名前を変更した場合は「ファイルを追加」を使ってください。</string>
+    <string name="relink_archive">動画を再リンク</string>
+    <string name="relink_archive_ask">このアーカイブの見つからない動画が現在あるフォルダーを選んでください。ファイル名で探します（サブフォルダーは探しません）。ファイルは移動も変更もされず、適用する前に変更内容を確認できます。見つからないファイル: %1$s</string>
+    <string name="relink_choose_folder">フォルダーを選択</string>
+    <string name="relink_nothing">見つからない動画はありません。試合の動画はすべて保存先にあります。</string>
+    <string name="relink_preview">確定する前に確認してください。同じ名前の別々の録画は区別できません。次のように再リンクします: %1$s</string>
+    <string name="relink_yes">再リンク</string>
+    <string name="video_copy_into_archive">アーカイブにコピー</string>
+    <string name="video_copy_explained">ファイルはアプリが管理するアーカイブにコピーされます。容量は2倍必要で、アプリをアンインストールするかデータを削除するとコピーは失われます。元のファイルは変更されません。</string>
+    <string name="video_copy_files">これらのファイルをアーカイブにコピー</string>
+    <string name="video_copying">アーカイブにコピー中: %1$d%%（%3$d件中%2$d件目）</string>
+    <string name="video_copy_no_space">コピーする空き容量が足りません: 必要 %1$s、空き %2$s。</string>
+    <string name="copy_out_no_rename">このフォルダはファイル名の変更を許可していないため、何もコピーしませんでした。別のフォルダを選んでください。</string>
+    <string name="video_copy_mismatch">コピーが元のファイルと異なります</string>
+    <string name="video_not_copied">コピーできませんでした: %1$s</string>
+    <string name="video_not_copied_not_added">コピーできなかったため追加していません: %1$s</string>
+    <string name="video_copied_originals">アーカイブにコピーしました。元のファイルは変更していません: %1$s</string>
+    <string name="video_used_by">“%1$s”は次でも使われています: %2$s</string>
     <string name="video_move_earlier">前へ</string>
     <string name="video_move_later">後へ</string>
     <string name="video_remove_file">ビデオから外す</string>
+    <string name="video_delete_too">動画ファイルも削除する（%1$s、%2$s）</string>
+    <string name="video_delete_file_too">ファイルも削除する（%1$s）</string>
+    <string name="video_remove_title">ファイルを試合から外しますか？</string>
+    <string name="video_remove_text">%1$sはアーカイブ内にあります。試合から外すだけでは、アプリに表示されないまま容量を使い続けます。</string>
+    <string name="video_remove_yes">外す</string>
+    <string name="video_deletion_title">本当に動画を削除しますか？</string>
+    <string name="video_deletion_text">これらのファイルはアプリからだけでなく、スマートフォンから削除されます。動画は撮り直せません。他のアーカイブや他のアプリで使われている可能性があり、他の端末（同期フォルダ、ネットワークディスク、メモリーカード）からも消えることがあります。</string>
+    <string name="video_outside_archive">アーカイブの外</string>
+    <string name="video_left_without">動画がなくなる試合: %1$s</string>
+    <string name="video_delete_yes">動画を削除</string>
+    <string name="video_understood">ファイルは元に戻せないことを理解しました</string>
+    <string name="video_not_deleted">次の動画は削除できず、元の場所に残っています: %1$s</string>
     <string name="video_clip">クリップ</string>
     <string name="video_clip_explained">イベントへ移動すると、%1$d 秒後にビデオが自動で止まります</string>
     <string name="watch_clips">ビデオで見る</string>
@@ -540,6 +614,9 @@
     <string name="delete_competition">大会を削除</string>
     <string name="delete_competition_text">大会%1$sを削除します。試合（%2$d）は大会なしで残ります。</string>
     <string name="delete_competition_unused">大会%1$sを削除します：この大会の試合はありません。</string>
+    <plurals name="video_files_count">
+        <item quantity="other">%d件のファイル</item>
+    </plurals>
     <plurals name="matches_count">
         <item quantity="other">%d 試合</item>
     </plurals>

@@ -65,6 +65,23 @@ impl Notice {
         }
     }
 
+    /// What was refused, said over the screen: the level of the text.
+    /// Nothing went wrong when it's "wait for the copy", "stop the
+    /// recording first": a warning, not a problem. The rest failed.
+    pub fn refused_or_failed(s: &Strings, text: &str) -> Self {
+        let refusals = [
+            s.copy_in_progress,
+            s.export_in_progress,
+            s.import_in_progress,
+            s.videos_while_recording,
+            s.archive_while_recording,
+        ];
+        match refusals.contains(&text) {
+            true => Notice::warning(text),
+            false => Notice::error(text),
+        }
+    }
+
     pub fn warning(text: impl Into<String>) -> Self {
         Notice {
             level: Level::Warning,
@@ -99,7 +116,9 @@ fn callout<'a, M: 'a>(
             text(ui::capitalized(what))
                 .size(size)
                 .color(c.text)
-                .shaping(text::Shaping::Advanced),
+                .shaping(text::Shaping::Advanced)
+                // a file name without spaces breaks too, not cut away
+                .wrapping(text::Wrapping::WordOrGlyph),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -237,5 +256,33 @@ mod tests {
         assert!(closes(key!(esc)));
         assert!(!closes(key!(a)));
         assert!(!closes(key!(backspace)));
+    }
+
+    /// "Wait for the copy" isn't a problem: a warning, in every language.
+    #[test]
+    fn a_refusal_is_a_warning_and_a_failure_is_an_error() {
+        use scout4all_core::shapes::enums::LanguageEnum;
+        for language in [
+            LanguageEnum::En,
+            LanguageEnum::It,
+            LanguageEnum::Pt,
+            LanguageEnum::Pl,
+            LanguageEnum::Ja,
+        ] {
+            let s = crate::strings::strings(language);
+            for text in [
+                s.copy_in_progress,
+                s.export_in_progress,
+                s.import_in_progress,
+                s.videos_while_recording,
+                s.archive_while_recording,
+            ] {
+                assert_eq!(Notice::refused_or_failed(s, text).level, Level::Warning);
+            }
+            assert_eq!(
+                Notice::refused_or_failed(s, "disk full").level,
+                Level::Error
+            );
+        }
     }
 }

@@ -52,7 +52,13 @@ import kotlinx.coroutines.launch
  * terms of use, the information on the app. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onTerms: () -> Unit, onAbout: () -> Unit, onTutorial: () -> Unit = {}) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onTerms: () -> Unit,
+    onAbout: () -> Unit,
+    onTutorial: () -> Unit = {},
+    onArchives: () -> Unit = {},
+) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val opened = noAppDialog()
@@ -85,11 +91,28 @@ fun SettingsScreen(onBack: () -> Unit, onTerms: () -> Unit, onAbout: () -> Unit,
             DefaultCountry()
             StatisticsSwitch()
             VideoSecondsRows()
+            ArchivesRow(onArchives)
             Row(stringResource(R.string.tutorial), stringResource(R.string.tutorial_detail), onTutorial)
             Row(stringResource(R.string.terms_of_use), null, onTerms)
             Row(stringResource(R.string.about), null, onAbout)
         }
     }
+}
+
+/** The way to the archives, with the one the app works on. */
+@Composable
+private fun ArchivesRow(onClick: () -> Unit) {
+    val app = LocalContext.current.applicationContext as Scout4AllApplication
+    // null while reading, and when they can't be read
+    var open by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        open = try {
+            app.core { core -> core.localArchives().firstOrNull { it.open }?.name }
+        } catch (_: MobileException) {
+            null
+        }
+    }
+    Row(stringResource(R.string.local_archives), open, onClick)
 }
 
 /** The country a new team starts with: guessed at the first start, chosen

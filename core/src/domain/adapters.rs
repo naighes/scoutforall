@@ -798,7 +798,10 @@ impl VideoRows {
                         match_id,
                         position,
                         path: f.path.clone(),
+                        name: f.name.clone(),
                         start: f.start,
+                        size: f.size,
+                        sha256: f.sha256.clone(),
                     })
                     .map_err(|_| not_consistent(format!("video file {i} of match {match_id}")))
             })
@@ -843,7 +846,10 @@ impl VideoRows {
                 .into_iter()
                 .map(|f| VideoFile {
                     path: f.path.clone(),
+                    name: f.name.clone(),
                     start: f.start,
+                    size: f.size,
+                    sha256: f.sha256.clone(),
                 })
                 .collect(),
             anchor: self.row.anchor.map(|a| Anchor {

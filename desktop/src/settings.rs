@@ -1,12 +1,19 @@
-//! The settings (F2), in two pages (⇧Tab Tab): the general ones
-//! (`general`) and the keys of the scouting, to change one by one: events
+//! The settings (F2), in three pages (⇧Tab Tab): the general ones
+//! (`general`), the archives (`archive_list`) and the keys of the scouting, to change one by one: events
 //! and options, evaluations and serves, sets, in three columns. The rules are the
 //! TUI's (the `keys` crate): one key each, the fixed keys refused, no key
 //! shared by shortcuts active at the same time. Saved in `config.json`, as
 //! the TUI saves them.
 
 use {
-    crate::{general::General, keymap, notice, strings::Strings, theme::Colors, ui},
+    crate::{
+        archive_list::{self, ArchiveList},
+        general::General,
+        keymap, notice,
+        strings::Strings,
+        theme::Colors,
+        ui,
+    },
     iced::{
         Alignment, Element, Length,
         widget::{Column, column, container, row, scrollable, space},
@@ -21,7 +28,7 @@ use {
     scout4all_keys::{
         BACK_KEY, Conflict, KeyCombination, ScoutingKeys, ScoutingOptionEnum, Shortcut, key,
     },
-    scout4all_mobile::Scout4All,
+    scout4all_mobile::{ExportedArchive, Scout4All},
     std::{
         path::{Path, PathBuf},
         sync::Arc,
@@ -32,6 +39,7 @@ use {
 pub enum Message {
     Page(Page),
     General(crate::general::Message),
+    Archives(archive_list::Message),
     /// a row clicked: chosen, and waiting for its key
     Change(usize),
     Reset,
@@ -41,6 +49,12 @@ pub enum Message {
 pub enum Page {
     General,
     Keys,
+    Archives,
+}
+
+impl Page {
+    /// In the order of the pills.
+    const ALL: [Page; 3] = [Page::General, Page::Keys, Page::Archives];
 }
 
 /// What the screen does after a key or a message.
@@ -48,6 +62,30 @@ pub enum Outcome {
     Stay,
     /// back where it was opened, with the keys as saved
     Close,
+    /// the app to work on this archive, none for the default one
+    Archive(Option<String>),
+    /// the file of a whole archive to choose
+    PickArchive,
+    /// the folder of the missing videos of the archive to choose
+    PickRelinkFolder,
+    PickCopyFolder,
+    /// the file of the open archive, to share or to save
+    Exported {
+        file: ExportedArchive,
+        share: bool,
+    },
+}
+
+fn archived(outcome: archive_list::Outcome) -> Outcome {
+    match outcome {
+        archive_list::Outcome::Stay => Outcome::Stay,
+        archive_list::Outcome::Close => Outcome::Close,
+        archive_list::Outcome::Choose(archive) => Outcome::Archive(archive),
+        archive_list::Outcome::PickArchive => Outcome::PickArchive,
+        archive_list::Outcome::PickRelinkFolder => Outcome::PickRelinkFolder,
+        archive_list::Outcome::PickCopyFolder => Outcome::PickCopyFolder,
+        archive_list::Outcome::Exported { file, share } => Outcome::Exported { file, share },
+    }
 }
 
 /// The rows, in the order the arrows go through them, by column.
@@ -142,6 +180,7 @@ pub fn merge(dir: &Path, values: serde_json::Value, language: LanguageEnum) -> R
 pub struct SettingsScreen {
     page: Page,
     pub general: General,
+    pub archives: ArchiveList,
     dir: PathBuf,
     pub keys: ScoutingKeys,
     labels: &'static Labels,
@@ -164,7 +203,8 @@ impl SettingsScreen {
     ) -> Self {
         Self {
             page: Page::General,
-            general: General::new(core, language, keys.player_keys, s),
+            general: General::new(core.clone(), language, keys.player_keys, s),
+            archives: ArchiveList::new(core),
             dir,
             keys,
             labels: labels(language),
@@ -175,16 +215,37 @@ impl SettingsScreen {
         }
     }
 
+    /// The file of a whole archive chosen: dropped if its page was left
+    /// meanwhile.
+    /// The folder chosen to find the missing videos of the archive in.
+    pub fn picked_copy_folder(&mut self, folder: Option<PathBuf>) {
+        self.archives.copy_folder(folder);
+    }
+
+    pub fn picked_relink_folder(&mut self, folder: Option<PathBuf>) {
+        self.archives.relink_folder(folder);
+    }
+
+    pub fn picked_archive(&mut self, s: &Strings, bytes: std::sync::Arc<Vec<u8>>) {
+        if self.page == Page::Archives {
+            self.archives.picked(s, bytes);
+        }
+    }
+
     /// What went wrong doing something: the app tells it over the screen.
     pub fn failure(&self) -> Option<&String> {
-        self.error.as_ref().or(self.general.error.as_ref())
+        self.error
+            .as_ref()
+            .or(self.general.error.as_ref())
+            .or(self.archives.error.as_ref())
     }
 
     /// The failure told, closed.
     pub fn dismiss_failure(&mut self) {
-        match self.error.take() {
-            Some(_) => {}
-            None => self.general.error = None,
+        match (&self.error, &self.general.error) {
+            (Some(_), _) => self.error = None,
+            (None, Some(_)) => self.general.error = None,
+            (None, None) => self.archives.error = None,
         }
     }
 
@@ -197,31 +258,40 @@ impl SettingsScreen {
     pub fn relabel(&mut self, s: &Strings) {
         self.labels = labels(self.general.language);
         self.general.relabel(s);
+        self.archives.relabel();
     }
 
     pub fn focus_id(&self) -> Option<iced::widget::Id> {
         match self.page {
             Page::General => self.general.focus_id(),
             Page::Keys => None,
+            Page::Archives => self.archives.focus_id(),
         }
     }
 
-    fn turn(&mut self) {
-        self.page = match self.page {
-            Page::General => Page::Keys,
-            Page::Keys => Page::General,
-        };
+    /// The page shown: what was being done on the one left is dropped.
+    fn show(&mut self, page: Page, s: &Strings) {
+        // the videos being collected, or the export, aren't left behind
+        if self.archives.busy(s).is_some() {
+            return;
+        }
+        self.page = page;
         self.waiting = false;
         self.refused = None;
+        self.archives.leave();
+    }
+
+    /// The page after the one shown, or before it, round them.
+    fn turn(&mut self, forward: bool, s: &Strings) {
+        if let Some(page) = ui::cycle(&Page::ALL, &self.page, forward) {
+            self.show(page, s);
+        }
     }
 
     pub fn update(&mut self, message: Message, s: &Strings) -> Outcome {
         match message {
-            Message::Page(page) => {
-                self.page = page;
-                self.waiting = false;
-                self.refused = None;
-            }
+            Message::Page(page) => self.show(page, s),
+            Message::Archives(m) => return archived(self.archives.update(s, m)),
             Message::General(m) => {
                 let stay = self.general.update(&self.dir, s, m);
                 self.keys.player_keys = self.general.player_keys;
@@ -258,15 +328,17 @@ impl SettingsScreen {
     }
 
     pub fn key(&mut self, ck: KeyCombination, s: &Strings) -> Outcome {
-        let turn = ck == key!(tab)
-            || ck == key!(shift - tab)
-            || ck == key!(shift - backtab)
-            || ck == key!(backtab);
-        // the terms read, or a country offered to Tab
-        let reading = self.general.reading.is_some() || self.general.form.offering();
-        match (self.page, turn && !self.waiting && !reading) {
+        let back = ck == key!(shift - tab) || ck == key!(shift - backtab) || ck == key!(backtab);
+        let turn = ck == key!(tab) || back;
+        // the terms read, a country offered to Tab, a name written or a
+        // deletion to confirm
+        let busy = self.general.reading.is_some()
+            || self.general.form.offering()
+            || self.archives.editing()
+            || self.archives.confirming();
+        match (self.page, turn && !self.waiting && !busy) {
             (_, true) => {
-                self.turn();
+                self.turn(!back, s);
                 return Outcome::Stay;
             }
             (Page::General, false) => {
@@ -277,6 +349,7 @@ impl SettingsScreen {
                     false => Outcome::Close,
                 };
             }
+            (Page::Archives, false) => return archived(self.archives.key(s, ck)),
             (Page::Keys, false) => {}
         }
         let rows = rows();
@@ -349,8 +422,10 @@ impl SettingsScreen {
 
     /// The keys of the screen, for the bar at the bottom.
     pub fn hints(&self, s: &Strings) -> Vec<(String, String)> {
-        if self.page == Page::General {
-            return self.general.hints(s);
+        match self.page {
+            Page::General => return self.general.hints(s),
+            Page::Archives => return self.archives.hints(s),
+            Page::Keys => {}
         }
         vec![
             ("⇧⇥ ⇥".to_string(), s.page.to_string()),
@@ -374,6 +449,12 @@ impl SettingsScreen {
                 Some(Message::Page(Page::Keys)),
                 c
             ),
+            ui::pill(
+                s.archives_page,
+                self.page == Page::Archives,
+                Some(Message::Page(Page::Archives)),
+                c
+            ),
         ]
         .spacing(8);
         let page = match (self.page, &self.general.reading) {
@@ -381,6 +462,7 @@ impl SettingsScreen {
             (Page::General, Some(_)) => return self.general.view(s, c).map(Message::General),
             (Page::General, None) => self.general.view(s, c).map(Message::General),
             (Page::Keys, _) => self.keys_view(s, c),
+            (Page::Archives, _) => self.archives.view(s, c).map(Message::Archives),
         };
         column![pages, page].spacing(14).into()
     }

@@ -120,6 +120,25 @@ pub fn section<'a, M: 'a>(title: &str, c: Colors) -> Element<'a, M> {
         .into()
 }
 
+/// A choice of a dialog, ticked or not.
+pub fn tick<'a, M: Clone + 'a>(ticked: bool, label: &str, message: M, c: Colors) -> Element<'a, M> {
+    let mark = match ticked {
+        true => "■",
+        false => "□",
+    };
+    list_row(
+        row![
+            text(mark).size(SIZE_BODY).color(c.accent),
+            body(label.to_string()),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+        false,
+        Some(message),
+        c,
+    )
+}
+
 /// A pill button: chosen, it's filled with amber, as the site marks what's
 /// selected.
 pub fn pill<'a, M: Clone + 'a>(
@@ -135,6 +154,20 @@ pub fn pill<'a, M: Clone + 'a>(
             .into(),
         chosen,
         message,
+        c,
+    )
+}
+
+/// A `pill` with an icon alone: say what it does under the mouse (`tip`).
+pub fn pill_icon<'a, M: Clone + 'a>(
+    icon_bytes: &'static [u8],
+    message: M,
+    c: Colors,
+) -> Element<'a, M> {
+    pill_of(
+        icon(icon_bytes, SIZE_SMALL + 2.0, c.text).into(),
+        false,
+        Some(message),
         c,
     )
 }
@@ -1086,7 +1119,10 @@ const BOTTOM_LINE: f32 = 36.0 - 2.0 * BOTTOM_PADDING;
 
 /// Plain text of the body.
 pub fn body<'a>(s: impl ToString) -> iced::widget::Text<'a> {
-    text(s.to_string()).size(SIZE_BODY)
+    text(s.to_string())
+        .size(SIZE_BODY)
+        // a file name without spaces breaks too, not cut away
+        .wrapping(text::Wrapping::WordOrGlyph)
 }
 
 /// How wide a letter of the body is: the font is monospaced, its letters
@@ -1182,6 +1218,34 @@ pub fn confirm_deletion_with<'a, M: Clone + 'a>(
     on_no: M,
     c: Colors,
 ) -> Element<'a, M> {
+    deletion_dialog(s, what, None, others, yes, Some(on_yes), on_no, c)
+}
+
+/// As `confirm_deletion`, for what asks to be written before it goes:
+/// `field` under the warning, the answer off without `on_yes`.
+pub fn confirm_deletion_typed<'a, M: Clone + 'a>(
+    s: &Strings,
+    what: &str,
+    field: Element<'a, M>,
+    yes: &str,
+    on_yes: Option<M>,
+    on_no: M,
+    c: Colors,
+) -> Element<'a, M> {
+    deletion_dialog(s, what, Some(field), vec![], yes, on_yes, on_no, c)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn deletion_dialog<'a, M: Clone + 'a>(
+    s: &Strings,
+    what: &str,
+    field: Option<Element<'a, M>>,
+    others: Vec<(&'static [u8], &str, M)>,
+    yes: &str,
+    on_yes: Option<M>,
+    on_no: M,
+    c: Colors,
+) -> Element<'a, M> {
     let danger = Colors {
         accent: c.danger,
         on_accent: Color::WHITE,
@@ -1203,15 +1267,16 @@ pub fn confirm_deletion_with<'a, M: Clone + 'a>(
             body(s.irreversible.to_string())
                 .font(theme::fonts().bold)
                 .color(c.danger),
-            answers_with(
-                Some((theme::icons::CLOSE, s.cancel, on_no)),
-                others,
-                theme::icons::DELETE,
-                yes,
-                Some(on_yes),
-                danger
-            )
         ]
+        .push(field)
+        .push(answers_with(
+            Some((theme::icons::CLOSE, s.cancel, on_no)),
+            others,
+            theme::icons::DELETE,
+            yes,
+            on_yes,
+            danger,
+        ))
         .spacing(18),
         c,
     );

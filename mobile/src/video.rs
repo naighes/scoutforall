@@ -7,16 +7,21 @@
 use crate::clock::ClockExt;
 use crate::{
     AnalysisPeriod, ClipPick, MatchSide, MobileError, Origins, Scout4All, SetEvent, VideoEvent,
-    clips_of, count_of,
+    clips_of, count_of, parse_id,
     strip::{ClipSpan, clip_spans},
 };
 use chrono::FixedOffset;
 use scout4all_core::{
     shapes::{enums::PhaseEnum, r#match::MatchEntry},
-    video::{self, Anchor, AnchorSource, EventRef, StoredProfile, VideoFile, VideoProfile},
+    video::{
+        self, Anchor, AnchorSource, EventRef, StoredProfile, VideoFile, VideoProfile, VideoUse,
+        file_name,
+    },
+    video_copy::{self, Content, CopyError},
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
 };
@@ -71,19 +76,65 @@ impl ClipMargins {
 pub struct NewVideoFile {
     pub path: String,
     pub name: String,
+    /// how many bytes it has, when known: what tells a video from another
+    /// of the same name
+    #[uniffi(default = None)]
+    pub size: Option<u64>,
+    /// its SHA-256, in lowercase hexadecimal, when a copy read it already
+    #[uniffi(default = None)]
+    pub sha256: Option<String>,
 }
 
 /// A file of the video, in the order played.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct VideoFileRow {
-    /// as saved: what the player opens
+    /// as saved
     pub path: String,
+    /// where it is now, what the player opens: the path in the folder of
+    /// the archive, or the `content://`
+    pub source: String,
+    /// whether the archive holds it, to go with it
+    pub in_archive: bool,
     /// as the user named it, when told; the end of the path otherwise
     pub name: String,
+    /// whether the name was told: the one of a document of Android is
+    /// asked to the system while it can still be read (`name_files`)
+    pub named: bool,
     /// `HH:MM:SS`, when it starts, if known
     pub start: Option<String>,
     /// once read by the player
     pub duration_ms: Option<u64>,
+    /// how many bytes it has, when known
+    pub size: Option<u64>,
+    /// its SHA-256, in lowercase hexadecimal, when known
+    pub sha256: Option<String>,
+}
+
+/// A match of the archive using a file of a video.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct VideoUser {
+    /// of team A
+    pub team: String,
+    pub opponent: String,
+    /// `YYYY-MM-DD`
+    pub day: String,
+}
+
+/// A file of a video used by other matches too.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SharedVideo {
+    /// as saved
+    pub path: String,
+    pub users: Vec<VideoUser>,
+}
+
+/// What looking for the missing files of the video found.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Relinked {
+    /// how many are linked again
+    pub found: u32,
+    /// the ones still missing, as the user knows them
+    pub left: Vec<String>,
 }
 
 /// Where the events are lined up with the video from.
@@ -208,14 +259,40 @@ struct Review {
     of_b: Option<Origins>,
     /// none: written by a newer version, left as it is
     profile: Option<VideoProfile>,
-    /// the names of the files added here, by their path (a `content://`
-    /// has no name in it)
-    names: Vec<(String, String)>,
     durations: Vec<u64>,
     /// all of them, for how the match stands
     all: Vec<VideoEvent>,
     /// the actions picked, if any
     picked: Option<Vec<EventRef>>,
+}
+
+pub(crate) fn video_user(u: &VideoUse) -> VideoUser {
+    VideoUser {
+        team: u.team.clone(),
+        opponent: u.opponent.clone(),
+        day: u.start.format("%Y-%m-%d").to_string(),
+    }
+}
+
+fn content(size: u64, sha256: &str) -> Content {
+    Content {
+        size,
+        digest: sha256.to_ascii_lowercase(),
+    }
+}
+
+/// What the app tells in its words: how much room is missing, a copy
+/// stopped, a copy that isn't the original. The system errors of the disk
+/// stay as they are said.
+fn copy_failed(e: CopyError) -> MobileError {
+    match e {
+        CopyError::NoSpace { needed, free } => MobileError::CopyNoSpace { needed, free },
+        CopyError::Cancelled => MobileError::CopyCancelled,
+        CopyError::Mismatch => MobileError::CopyDiffers,
+        CopyError::Io(e) => MobileError::Failed {
+            reason: e.to_string(),
+        },
+    }
 }
 
 #[uniffi::export]
@@ -245,7 +322,6 @@ impl Scout4All {
             team_id,
             of_b,
             profile,
-            names: vec![],
             durations: vec![],
             all: vec![],
             picked,
@@ -300,6 +376,89 @@ impl Scout4All {
             .collect())
     }
 
+    /// Which of the files (as saved) other matches of the archive use too,
+    /// to tell choosing them for `match_id`: never of the other archives.
+    pub fn shared_videos(
+        &self,
+        match_id: String,
+        paths: Vec<String>,
+    ) -> Result<Vec<SharedVideo>, MobileError> {
+        let own = parse_id(&match_id)?;
+        let uses = self.video_uses()?;
+        Ok(paths
+            .into_iter()
+            .filter_map(|path| {
+                let users: Vec<VideoUser> =
+                    video::users_of(self.archive_folder(), &uses, &path, Some(own))
+                        .into_iter()
+                        .map(video_user)
+                        .collect();
+                (!users.is_empty()).then_some(SharedVideo { path, users })
+            })
+            .collect())
+    }
+
+    /// Whether a copy of a video named `name` of `size` bytes may be in
+    /// the archive already: then the app reads the original to compare
+    /// them (`reusable_video`) before copying it.
+    pub fn video_may_reuse(&self, name: String, size: u64) -> bool {
+        video_copy::may_reuse(self.archive_folder(), &name, size)
+    }
+
+    /// The path to save of the copy already in the archive with the name
+    /// and the content (`sha256` in hexadecimal), if any.
+    pub fn reusable_video(
+        &self,
+        name: String,
+        size: u64,
+        sha256: String,
+    ) -> Result<Option<String>, MobileError> {
+        let content = content(size, &sha256);
+        video_copy::reusable(self.archive_folder(), &name, &content, &mut |_| true)
+            .map_err(copy_failed)
+    }
+
+    /// The temporary file the app writes a copy of `size` bytes to, `free`
+    /// bytes left on the disk (refused without room): then
+    /// `finish_video_copy`, or deleted by the app to cancel. One copy at a
+    /// time.
+    pub fn start_video_copy(
+        &self,
+        name: String,
+        size: u64,
+        free: u64,
+    ) -> Result<String, MobileError> {
+        video_copy::start(self.archive_folder(), &name, size, free)
+            .map(|part| part.to_string_lossy().into_owned())
+            .map_err(copy_failed)
+    }
+
+    /// The copy written to `part`, verified against the size and the
+    /// `sha256` of the original and given its name: the path to save, for
+    /// `add_files` or `use_copy`. None when the copy read back differs from
+    /// the original, told by the app in its words.
+    pub fn finish_video_copy(
+        &self,
+        part: String,
+        name: String,
+        size: u64,
+        sha256: String,
+    ) -> Result<Option<String>, MobileError> {
+        let content = content(size, &sha256);
+        let done = video_copy::finish(
+            self.archive_folder(),
+            Path::new(&part),
+            &name,
+            &content,
+            &mut |_| true,
+        );
+        match done {
+            Ok(path) => Ok(Some(path)),
+            Err(CopyError::Mismatch) => Ok(None),
+            Err(e) => Err(copy_failed(e)),
+        }
+    }
+
     /// Whether the match has files of its video.
     pub fn has_video(&self, team_id: String, match_id: String) -> Result<bool, MobileError> {
         let (_, stored) = self.video(&team_id, &match_id)?;
@@ -331,6 +490,43 @@ impl Scout4All {
 }
 
 impl Scout4All {
+    /// Copies the file `source` into the archive, for the apps written in
+    /// Rust: the path to save, with what the original is
+    /// (`video_copy::copy`).
+    pub fn copy_video(
+        &self,
+        source: &Path,
+        name: &str,
+        free: u64,
+        proceed: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<(String, Content), CopyError> {
+        video_copy::copy(self.archive_folder(), source, name, free, proceed)
+    }
+
+    /// The files of `folder` (not of its folders) as candidates to find
+    /// missing videos again, for the apps written in Rust.
+    pub fn video_candidates(&self, folder: &Path) -> Result<Vec<NewVideoFile>, MobileError> {
+        let archive = self.archive_folder();
+        Ok(std::fs::read_dir(folder)
+            .map_err(|e| MobileError::Failed {
+                reason: e.to_string(),
+            })?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file())
+            .filter_map(|path| {
+                // a name that isn't text couldn't be saved
+                path.to_str()?;
+                Some(NewVideoFile {
+                    sha256: None,
+                    name: path.file_name()?.to_str()?.to_string(),
+                    size: path.metadata().ok().map(|m| m.len()),
+                    path: video::stored_path(archive, &path),
+                })
+            })
+            .collect())
+    }
+
     /// The logos of the teams of the match, as the team of `the_match`
     /// sees them (of the side B, its own first).
     pub fn video_logos(&self, the_match: &MatchEntry) -> Result<VideoLogos, MobileError> {
@@ -340,6 +536,102 @@ impl Scout4All {
             opponent: scout4all_core::assets::opponent_logo(&self.db, &the_match.id, &team)?
                 .map(|image| image.data),
         })
+    }
+}
+
+/// A missing file to find again: the saved path, how it may be named, and
+/// the files it can't be (the ones its matches have already).
+pub(crate) struct Sought<'a> {
+    pub path: &'a str,
+    /// as the user knows it
+    pub names: Vec<&'a str>,
+    pub taken: HashSet<&'a str>,
+    /// as saved, when known: a file of another size is another video
+    pub size: Option<u64>,
+}
+
+/// The file among `candidates` of each of `sought`: the one named as the
+/// end of the path, which a file moved keeps (`a (2).mp4` of a copy), or
+/// else as the user knows it, of the size saved when both are known. One wanted by two missing files, or two with
+/// the same name, are left.
+pub(crate) fn found_by_name<'a>(
+    sought: &[Option<Sought>],
+    candidates: &'a [NewVideoFile],
+) -> Vec<Option<&'a NewVideoFile>> {
+    let named = |sought: &Sought, name: &str| match candidates
+        .iter()
+        .filter(|c| {
+            c.name == name
+                && !sought.taken.contains(c.path.as_str())
+                && sought.size.zip(c.size).is_none_or(|(a, b)| a == b)
+        })
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        [] => None,
+        [one] => Some(Some(*one)),
+        _ => Some(None),
+    };
+    let wanted: Vec<Option<&NewVideoFile>> = sought
+        .iter()
+        .map(|sought| {
+            sought.as_ref().and_then(|s| {
+                std::iter::once(file_name(s.path).as_str())
+                    .chain(s.names.iter().copied())
+                    .find_map(|name| named(s, name))
+                    .flatten()
+            })
+        })
+        .collect();
+    wanted
+        .iter()
+        .map(|found| {
+            found.filter(|c| wanted.iter().flatten().filter(|o| o.path == c.path).count() == 1)
+        })
+        .collect()
+}
+
+/// `files` with the ones saved as one of `missing` pointing to their file
+/// among `candidates` (`found_by_name`), none of them a file of the video
+/// already.
+fn relinked(
+    files: &[VideoFile],
+    missing: &[String],
+    candidates: &[NewVideoFile],
+) -> Vec<VideoFile> {
+    let sought: Vec<Option<Sought>> = files
+        .iter()
+        .map(|f| {
+            missing.contains(&f.path).then(|| Sought {
+                path: &f.path,
+                names: f.name.as_deref().into_iter().collect(),
+                taken: files.iter().map(|f| f.path.as_str()).collect(),
+                size: f.size,
+            })
+        })
+        .collect();
+    files
+        .iter()
+        .zip(found_by_name(&sought, candidates))
+        .map(|(f, found)| match found {
+            Some(c) => VideoFile {
+                path: c.path.clone(),
+                name: f.name.clone().or_else(|| Some(c.name.clone())),
+                size: f.size.or(c.size),
+                ..f.clone()
+            },
+            None => f.clone(),
+        })
+        .collect()
+}
+
+impl VideoReview {
+    /// Looks in `folder` (not in its folders) for the missing files of the
+    /// match, for the apps written in Rust (`relink`).
+    pub fn relink_in(&self, folder: &Path) -> Result<Relinked, MobileError> {
+        let candidates = self.core.video_candidates(folder)?;
+        let missing = self.missing_files().into_iter().map(|f| f.path).collect();
+        self.relink(missing, candidates)
     }
 }
 
@@ -376,9 +668,16 @@ impl VideoReview {
             .enumerate()
             .map(|(i, f)| VideoFileRow {
                 path: f.path.clone(),
-                name: st.name_of(&f.path),
+                source: video::resolved_path(self.core.archive_folder(), &f.path)
+                    .to_string_lossy()
+                    .into_owned(),
+                in_archive: video::in_archive(self.core.archive_folder(), &f.path),
+                name: f.name.clone().unwrap_or_else(|| file_name(&f.path)),
+                named: f.name.is_some(),
                 start: f.start.map(|t| t.format("%H:%M:%S").to_string()),
                 duration_ms: st.durations.get(i).copied(),
+                size: f.size,
+                sha256: f.sha256.clone(),
             })
             .collect()
     }
@@ -439,14 +738,122 @@ impl VideoReview {
             .filter(|f| !profile.files.iter().any(|there| there.path == f.path))
             .map(|f| VideoFile {
                 path: f.path.clone(),
+                name: Some(f.name.clone()),
                 start: video::start_from_name(Path::new(&f.name), offset),
+                size: f.size,
+                sha256: f.sha256.clone(),
             })
             .collect();
-        st.names.extend(files.into_iter().map(|f| (f.path, f.name)));
         let files = video::in_order([profile.files.clone(), fresh].concat());
         // the durations read again by the player
         st.durations.clear();
         self.save(&mut st, VideoProfile { files, ..profile })
+    }
+
+    /// The file saved as `path` is the copy saved as `copy` from now on:
+    /// the same video, where it was and with what is known of it, and what
+    /// the copy told of it (`size`, `sha256`) where it wasn't.
+    pub fn use_copy(
+        &self,
+        path: String,
+        copy: String,
+        size: Option<u64>,
+        sha256: Option<String>,
+    ) -> Result<(), MobileError> {
+        let mut st = self.state();
+        let Some(profile) = st.profile.clone() else {
+            return Ok(());
+        };
+        let files: Vec<VideoFile> = profile
+            .files
+            .iter()
+            .map(|f| match f.path == path {
+                true => VideoFile {
+                    path: copy.clone(),
+                    size: f.size.or(size),
+                    sha256: f.sha256.clone().or_else(|| sha256.clone()),
+                    ..f.clone()
+                },
+                false => f.clone(),
+            })
+            .collect();
+        match files == profile.files {
+            true => Ok(()),
+            false => self.save(&mut st, VideoProfile { files, ..profile }),
+        }
+    }
+
+    /// The files not found where they are saved, for `relink`. Of the
+    /// documents of Android only the app can tell: none of them here.
+    pub fn missing_files(&self) -> Vec<VideoFileRow> {
+        self.files()
+            .into_iter()
+            .filter(|f| !video::is_document(&f.path) && !Path::new(&f.source).is_file())
+            .collect()
+    }
+
+    /// The files of this match saved as one of `missing` found again by
+    /// name among `candidates`, the files of the folder chosen: only where
+    /// they are changes, and only here. Left missing without a file of
+    /// their name, or when it isn't clear which one is theirs.
+    pub fn relink(
+        &self,
+        missing: Vec<String>,
+        candidates: Vec<NewVideoFile>,
+    ) -> Result<Relinked, MobileError> {
+        let mut st = self.state();
+        let Some(profile) = st.profile.clone() else {
+            return Ok(Relinked {
+                found: 0,
+                left: vec![],
+            });
+        };
+        let files = relinked(&profile.files, &missing, &candidates);
+        let (found, left): (Vec<_>, Vec<_>) = profile
+            .files
+            .iter()
+            .zip(&files)
+            .filter(|(before, _)| missing.contains(&before.path))
+            .partition(|(before, after)| before.path != after.path);
+        let outcome = Relinked {
+            found: count_of(found.len()),
+            left: left
+                .into_iter()
+                .map(|(f, _)| f.name.clone().unwrap_or_else(|| file_name(&f.path)))
+                .collect(),
+        };
+        if outcome.found > 0 {
+            // the durations read again by the player
+            st.durations.clear();
+            self.save(&mut st, VideoProfile { files, ..profile })?;
+        }
+        Ok(outcome)
+    }
+
+    /// The names of files that have none, the others left as they are:
+    /// the ones added before the names were kept.
+    pub fn name_files(&self, names: Vec<NewVideoFile>) -> Result<(), MobileError> {
+        let mut st = self.state();
+        let Some(profile) = st.profile.clone() else {
+            return Ok(());
+        };
+        let files: Vec<VideoFile> = profile
+            .files
+            .iter()
+            .map(|f| VideoFile {
+                name: f.name.clone().or_else(|| {
+                    names
+                        .iter()
+                        .find(|n| n.path == f.path)
+                        .map(|n| n.name.clone())
+                }),
+                ..f.clone()
+            })
+            .collect();
+        match files == profile.files {
+            true => Ok(()),
+            false => self.save(&mut st, VideoProfile { files, ..profile }),
+        }
     }
 
     /// The file at `index` one place earlier (`earlier`) or later.
@@ -691,6 +1098,11 @@ impl VideoReview {
 }
 
 impl VideoReview {
+    /// The core and the id of the match, whichever side is shown.
+    pub(crate) fn core_and_match(&self) -> (&Scout4All, String) {
+        (&self.core, self.state().the_match.id.clone())
+    }
+
     fn state(&self) -> MutexGuard<'_, Review> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -772,51 +1184,6 @@ impl Review {
             corrected_ms: e.corrected_ms,
         }
     }
-
-    fn name_of(&self, path: &str) -> String {
-        self.names
-            .iter()
-            .rev()
-            .find(|(p, _)| p == path)
-            .map(|(_, n)| n.clone())
-            .unwrap_or_else(|| file_name(path))
-    }
-}
-
-/// The end of a path, or of a `content://` (its last part, decoded).
-fn file_name(path: &str) -> String {
-    let last = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let decoded = percent_decoded(last);
-    // a document of Android: "primary:Movies/20261101 175252.mp4"
-    decoded
-        .rsplit(['/', ':'])
-        .next()
-        .unwrap_or(&decoded)
-        .to_string()
-}
-
-fn percent_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes.get(i), hex) {
-            (Some(b'%'), Some(b)) => {
-                out.push(b);
-                i += 3;
-            }
-            (Some(b), _) => {
-                out.push(*b);
-                i += 1;
-            }
-            (None, _) => break,
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The event as an anchor names it.
@@ -1122,7 +1489,7 @@ pub fn written(ms: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tests::PNG;
     use crate::{DetailFilter, DvwChoice, DvwOpponent, DvwSide, StatsScope};
@@ -1247,8 +1614,25 @@ mod tests {
             .into_bytes()
     }
 
+    /// What the match saved of its files: the path, the size and the SHA-256.
+    pub(crate) fn identities(
+        app: &Arc<Scout4All>,
+        team: &str,
+        m: &str,
+    ) -> Vec<(String, Option<u64>, Option<String>)> {
+        let (_, stored) = app.video(team, m).unwrap();
+        let StoredProfile::Profile(profile) = stored else {
+            panic!("a profile");
+        };
+        profile
+            .files
+            .into_iter()
+            .map(|f| (f.path, f.size, f.sha256))
+            .collect()
+    }
+
     /// The match of the fixture imported, its team and its id.
-    fn imported(dir: &tempfile::TempDir) -> (Arc<Scout4All>, String, String) {
+    pub(crate) fn imported(dir: &tempfile::TempDir) -> (Arc<Scout4All>, String, String) {
         let app =
             Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "en".into()).unwrap();
         let choice = DvwChoice {
@@ -1267,6 +1651,8 @@ mod tests {
 
     fn file(path: &str) -> NewVideoFile {
         NewVideoFile {
+            sha256: None,
+            size: None,
             path: format!("content://docs/document/{path}"),
             name: path.to_string(),
         }
@@ -1299,7 +1685,7 @@ mod tests {
             .unwrap();
         assert_eq!(review.files().len(), 2);
         assert!(app.has_video(team.clone(), m.clone()).unwrap());
-        // read again: the names from the paths
+        // read again: the names kept
         let again = app
             .clone()
             .video_review(team.clone(), m.clone(), MatchSide::A, None)
@@ -1309,6 +1695,7 @@ mod tests {
             again.files()[1].path,
             "content://docs/document/20150125 185442.mp4"
         );
+        assert!(again.files()[1].named);
         again.move_file(1, true).unwrap();
         assert_eq!(again.files()[0].name, "20150125 185442.mp4");
         again.move_file(0, true).unwrap();
@@ -1321,6 +1708,403 @@ mod tests {
         assert_eq!(again.files().len(), 1);
         again.remove_file(5).unwrap();
         assert_eq!(again.files().len(), 1);
+    }
+
+    /// The size of a file is kept when it is added, and told for the
+    /// candidates of a folder: what tells two videos of one name apart.
+    #[test]
+    fn the_size_of_the_files_added_and_of_the_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("GOPR0001.mp4"), b"12345").unwrap();
+
+        let candidates = app.video_candidates(folder.path()).unwrap();
+        assert_eq!(
+            candidates.iter().map(|c| c.size).collect::<Vec<_>>(),
+            [Some(5)]
+        );
+
+        let review = app.video_review(team, m, MatchSide::A, None).unwrap();
+        let unknown = NewVideoFile {
+            sha256: None,
+            size: None,
+            path: "/elsewhere/b.mp4".into(),
+            name: "b.mp4".into(),
+        };
+        review
+            .add_files(vec![candidates[0].clone(), unknown], 0)
+            .unwrap();
+        let sizes: Vec<Option<u64>> = review
+            .state()
+            .profile
+            .iter()
+            .flat_map(|p| p.files.iter().map(|f| f.size))
+            .collect();
+        assert_eq!(sizes, [Some(5), None]);
+    }
+
+    /// The missing files of the match found by name in the folder chosen:
+    /// only their paths changed, the other match using one left as it was.
+    #[test]
+    fn the_missing_files_found_in_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let (_, other_team, other) = imported(&dir);
+        let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let at = |dir: &tempfile::TempDir, name: &str| dir.path().join(name).display().to_string();
+        let added = |name: &str| NewVideoFile {
+            sha256: None,
+            size: None,
+            path: at(&old, name),
+            name: name.to_string(),
+        };
+        let review = |team: &str, m: &str| {
+            app.clone()
+                .video_review(team.into(), m.into(), MatchSide::A, None)
+                .unwrap()
+        };
+        std::fs::write(at(&old, "here.mp4"), b"here").unwrap();
+        let one = review(&team, &m);
+        one.add_files(
+            vec![
+                added("20150125 175442.mp4"),
+                added("b.mp4"),
+                added("here.mp4"),
+            ],
+            0,
+        )
+        .unwrap();
+        review(&other_team, &other)
+            .add_files(vec![added("b.mp4")], 0)
+            .unwrap();
+        let before = one.files();
+        let missing: Vec<String> = one.missing_files().into_iter().map(|f| f.name).collect();
+        assert_eq!(missing, ["20150125 175442.mp4", "b.mp4"]);
+
+        // one of the two there, with one the video has already
+        std::fs::write(at(&new, "b.mp4"), b"b").unwrap();
+        std::fs::write(at(&new, "here.mp4"), b"copy").unwrap();
+        let outcome = one.relink_in(new.path()).unwrap();
+        assert_eq!(
+            outcome,
+            Relinked {
+                found: 1,
+                left: vec!["20150125 175442.mp4".into()]
+            }
+        );
+        let paths: Vec<String> = one.files().into_iter().map(|f| f.path).collect();
+        assert_eq!(
+            paths,
+            [
+                before[0].path.clone(),
+                at(&new, "b.mp4"),
+                at(&old, "here.mp4")
+            ]
+        );
+        assert_eq!(
+            review(&other_team, &other).files()[0].path,
+            at(&old, "b.mp4")
+        );
+
+        // in the folder of the archive, saved relative to it
+        let inside = dir.path().join("moved");
+        std::fs::create_dir(&inside).unwrap();
+        std::fs::write(inside.join("20150125 175442.mp4"), b"a").unwrap();
+        assert_eq!(one.relink_in(&inside).unwrap().found, 1);
+        assert_eq!(one.files()[0].path, "moved/20150125 175442.mp4");
+        assert_eq!(one.files()[0].start, before[0].start);
+        assert!(one.missing_files().is_empty());
+
+        assert!(one.relink_in(&dir.path().join("nowhere")).is_err());
+    }
+
+    /// A file of another size is another video: not found again (a video
+    /// cut by the user); size not known on one side, as before; the size
+    /// is taken from the file found when it was missing.
+    #[test]
+    fn a_file_of_another_size_is_not_found_again() {
+        let file = |path: &str, size| VideoFile {
+            path: path.into(),
+            size,
+            ..VideoFile::default()
+        };
+        let candidate = |name: &str, size| NewVideoFile {
+            sha256: None,
+            size,
+            path: format!("/new/{name}"),
+            name: name.into(),
+        };
+        let files = [file("/old/a.mp4", Some(10)), file("/old/b.mp4", None)];
+        let missing: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        let found = |candidates: &[NewVideoFile]| -> Vec<(String, Option<u64>)> {
+            relinked(&files, &missing, candidates)
+                .into_iter()
+                .map(|f| (f.path, f.size))
+                .collect()
+        };
+        assert_eq!(
+            found(&[candidate("a.mp4", Some(11)), candidate("b.mp4", Some(7))]),
+            [
+                ("/old/a.mp4".into(), Some(10)),
+                ("/new/b.mp4".into(), Some(7))
+            ]
+        );
+        assert_eq!(
+            found(&[candidate("a.mp4", None), candidate("b.mp4", None)]),
+            [("/new/a.mp4".into(), Some(10)), ("/new/b.mp4".into(), None)]
+        );
+        assert_eq!(
+            found(&[candidate("a.mp4", Some(10))])[0],
+            ("/new/a.mp4".into(), Some(10))
+        );
+    }
+
+    /// The end of the path before the name; nothing when it isn't clear.
+    #[test]
+    fn the_file_of_a_missing_one() {
+        let kept = |path: &str, name: &str| VideoFile {
+            path: path.to_string(),
+            name: Some(name.to_string()),
+            ..Default::default()
+        };
+        let there = |path: &str, name: &str| NewVideoFile {
+            sha256: None,
+            size: None,
+            path: path.to_string(),
+            name: name.to_string(),
+        };
+        let paths = |files: &[VideoFile], candidates: &[NewVideoFile]| -> Vec<String> {
+            let missing: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+            relinked(files, &missing, candidates)
+                .into_iter()
+                .map(|f| f.path)
+                .collect()
+        };
+        let copy = [kept(".videos/a (2).mp4", "a.mp4")];
+        let both = [
+            there("/n/a.mp4", "a.mp4"),
+            there("/n/a (2).mp4", "a (2).mp4"),
+        ];
+        assert_eq!(paths(&copy, &both), ["/n/a (2).mp4"]);
+        assert_eq!(paths(&copy, &both[..1]), ["/n/a.mp4"]);
+        // a document of Android, found by its name
+        let document = [kept("content://media/document/video%3A1", "a.mp4")];
+        assert_eq!(
+            paths(&document, &[there("content://tree/new", "a.mp4")]),
+            ["content://tree/new"]
+        );
+        // two missing with the same name, one file: whose?
+        let twins = [kept("/o/1/a.mp4", "a.mp4"), kept("/o/2/a.mp4", "a.mp4")];
+        assert_eq!(paths(&twins, &both[..1]), ["/o/1/a.mp4", "/o/2/a.mp4"]);
+        // two files with the name of one missing: which?
+        let two = [there("content://1", "a.mp4"), there("content://2", "a.mp4")];
+        assert_eq!(paths(&document, &two), [document[0].path.clone()]);
+    }
+
+    /// The same video chosen for two matches: each told of the other.
+    #[test]
+    fn the_matches_sharing_a_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let review = app
+            .clone()
+            .video_review(team, m.clone(), MatchSide::A, None)
+            .unwrap();
+        review
+            .add_files(vec![file("a.mp4"), file("b.mp4")], 0)
+            .unwrap();
+        let paths: Vec<String> = review.files().into_iter().map(|f| f.path).collect();
+        // its own doesn't count
+        assert_eq!(app.shared_videos(m, paths.clone()).unwrap(), []);
+        let other = Uuid::new_v4().to_string();
+        let shared = app
+            .shared_videos(other, [paths.clone(), vec!["c.mp4".into()]].concat())
+            .unwrap();
+        let named: Vec<&String> = shared.iter().map(|s| &s.path).collect();
+        assert_eq!(named, [&paths[0], &paths[1]]);
+        let users = &shared[0].users;
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].day, "2015-01-25");
+        assert!(!users[0].team.is_empty() && !users[0].opponent.is_empty());
+    }
+
+    /// A file with no name kept takes the one told, once.
+    #[test]
+    fn the_files_without_a_name_take_the_one_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let (the_match, _) = app.video(&team, &m).unwrap();
+        let document = "content://media/document/video%3A1";
+        let unnamed = VideoFile {
+            name: None,
+            path: document.to_string(),
+            ..Default::default()
+        };
+        let profile = VideoProfile {
+            files: vec![unnamed],
+            ..VideoProfile::default()
+        };
+        app.save_video_of(&team, &the_match, &profile).unwrap();
+        let review = || {
+            app.clone()
+                .video_review(team.clone(), m.clone(), MatchSide::A, None)
+                .unwrap()
+        };
+        let told = |name: &str| {
+            vec![NewVideoFile {
+                sha256: None,
+                size: None,
+                path: document.to_string(),
+                name: name.to_string(),
+            }]
+        };
+        let named = || {
+            let row = review().files().remove(0);
+            (row.name, row.named)
+        };
+        assert_eq!(named(), ("1".to_string(), false));
+        review().name_files(told("finale.mp4")).unwrap();
+        assert_eq!(named(), ("finale.mp4".to_string(), true));
+        review().name_files(told("altro.mp4")).unwrap();
+        assert_eq!(named(), ("finale.mp4".to_string(), true));
+    }
+
+    /// A file of the archive is saved from its folder: played from where
+    /// the folder is, as the documents and the files outside are.
+    #[test]
+    fn where_the_files_of_the_video_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let review = app
+            .clone()
+            .video_review(team, m, MatchSide::A, None)
+            .unwrap();
+        let outside = if cfg!(windows) {
+            r"C:\videos\b.mp4"
+        } else {
+            "/videos/b.mp4"
+        };
+        let new = |path: &str| NewVideoFile {
+            sha256: None,
+            size: None,
+            path: path.to_string(),
+            name: file_name(path),
+        };
+        review
+            .add_files(vec![new(".videos/a.mp4"), new(outside), file("c.mp4")], 0)
+            .unwrap();
+        let rows: Vec<(String, String, bool)> = review
+            .files()
+            .into_iter()
+            .map(|f| (f.path, f.source, f.in_archive))
+            .collect();
+        let inside = dir.path().join(".videos/a.mp4").display().to_string();
+        let document = "content://docs/document/c.mp4";
+        assert_eq!(
+            rows,
+            [
+                (".videos/a.mp4".to_string(), inside, true),
+                (outside.to_string(), outside.to_string(), false),
+                (document.to_string(), document.to_string(), false),
+            ]
+        );
+    }
+
+    /// Told apart, not in English words: the app tells each in its own.
+    #[test]
+    fn the_failures_of_a_copy_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let app =
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "it".into()).unwrap();
+        let refused = app.start_video_copy("a.mp4".into(), 6, 5).unwrap_err();
+        assert!(
+            matches!(refused, MobileError::CopyNoSpace { needed: 6, free: 5 }),
+            "{refused:?}"
+        );
+        assert!(matches!(
+            copy_failed(CopyError::Cancelled),
+            MobileError::CopyCancelled
+        ));
+        assert!(matches!(
+            copy_failed(CopyError::Mismatch),
+            MobileError::CopyDiffers
+        ));
+    }
+
+    /// The match points to the copy only once made and verified, with the
+    /// name and the start of the file it was; the original is left there.
+    #[test]
+    fn a_file_of_the_video_copied_into_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let (team_id, match_id) = (team.clone(), m.clone());
+        let review = app
+            .clone()
+            .video_review(team, m, MatchSide::A, None)
+            .unwrap();
+        let source = dir.path().join("20261101 175252.mp4");
+        std::fs::write(&source, b"first").unwrap();
+        let path = source.display().to_string();
+        review
+            .add_files(
+                vec![NewVideoFile {
+                    sha256: None,
+                    size: None,
+                    path: path.clone(),
+                    name: file_name(&path),
+                }],
+                0,
+            )
+            .unwrap();
+        let before = review.files().remove(0);
+        let name = before.name.clone();
+        let part = app.start_video_copy(name.clone(), 5, 5).unwrap();
+        std::fs::write(&part, b"first").unwrap();
+        assert_eq!(review.files(), std::slice::from_ref(&before));
+        let digest = "A7937B64B8CAA58F03721BB6BACF5C78CB235FEBE0E70B1B84CD99541461A08E";
+        let copy = app
+            .finish_video_copy(part, name.clone(), 5, digest.to_string())
+            .unwrap()
+            .unwrap();
+        // not what was read: told apart from the other failures
+        let part = app.start_video_copy(name.clone(), 5, 5).unwrap();
+        std::fs::write(&part, b"other").unwrap();
+        let differs = app.finish_video_copy(part, name.clone(), 5, digest.to_string());
+        assert_eq!(differs.unwrap(), None);
+        assert!(app.video_may_reuse(name.clone(), 5));
+        assert_eq!(
+            app.reusable_video(name.clone(), 5, digest.to_string())
+                .unwrap(),
+            Some(copy.clone())
+        );
+        // the copy tells what the original is
+        let (again, content) = app.copy_video(&source, &name, 0, &mut |_| true).unwrap();
+        assert_eq!(again, copy);
+        assert_eq!(content.size, 5);
+        assert_eq!(content.digest, digest.to_lowercase());
+        review
+            .use_copy(
+                path,
+                copy.clone(),
+                Some(content.size),
+                Some(content.digest.clone()),
+            )
+            .unwrap();
+        let after = review.files().remove(0);
+        assert_eq!(
+            (after.path, after.in_archive, after.name, after.start),
+            (copy.clone(), true, before.name, before.start)
+        );
+        let (_, stored) = app.video(&team_id, &match_id).unwrap();
+        let StoredProfile::Profile(profile) = stored else {
+            panic!("a profile");
+        };
+        assert_eq!(
+            (profile.files[0].size, profile.files[0].sha256.clone()),
+            (Some(5), Some(content.digest))
+        );
+        assert!(source.exists());
     }
 
     /// Tied by hand, the events line up with the video; shifted, back to
@@ -1769,5 +2553,11 @@ mod tests {
             "20261101 175252.mp4"
         );
         assert_eq!(file_name("/Users/me/Movies/a.mp4"), "a.mp4");
+        // a file of the disk is named as it is: nothing decoded, nor cut
+        assert_eq!(
+            file_name("/Users/me/Movies/100%25 a:b.mp4"),
+            "100%25 a:b.mp4"
+        );
+        assert_eq!(file_name("C:\\Users\\me\\a.mp4"), "a.mp4");
     }
 }

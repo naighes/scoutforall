@@ -266,10 +266,10 @@ def site_examples(app, tool, examples, lang, work):
 
 
 def site_video_data(phone, app, args, lang, work):
-    """The data of the match of the video, its video in the app: only its
-    team left, the opponent's name to find the match by."""
+    """The data of the match of the video, its video in the app: only that
+    match and its teams left, the opponent's name to find it by."""
     data = work / lang / "video-data"
-    team, match = desktop.video_data(app, args.video_data, args.video_match, args.video,
+    _, match = desktop.video_data(app, args.video_data, args.video_match, args.video,
                                      lang, data, work)
     files = desktop.query(data, "SELECT position, path FROM match_video_files"
                           " WHERE match_id = ? ORDER BY position", match)
@@ -280,10 +280,22 @@ def site_video_data(phone, app, args, lang, work):
     uri = f"file://{phone.files_dir()}/{SITE_VIDEO.removeprefix('files/')}/{video.name}"
     with sqlite3.connect(data / desktop.DATABASE) as db:
         db.execute("UPDATE match_video_files SET path = ? WHERE match_id = ?", (uri, match))
-        db.execute("UPDATE teams SET deleted = 1 WHERE id <> ?", (team,))
+        only_match(db, match)
     opponent = desktop.query(data, "SELECT coalesce(t.name, m.team_b_name) FROM matches m"
                              " LEFT JOIN teams t ON t.id = m.team_b WHERE m.id = ?", match)[0][0]
     return data, opponent
+
+
+def only_match(db, match):
+    """All but `match` and its teams removed, as the app would: no match nor
+    training left to a removed team (such data can't be exported)."""
+    db.execute("UPDATE matches SET deleted = 1 WHERE id <> ?", (match,))
+    db.execute("UPDATE teams SET deleted = 1 WHERE id NOT IN ("
+               "SELECT team_a FROM matches WHERE id = ?1 UNION "
+               "SELECT team_b FROM matches WHERE id = ?1 AND team_b IS NOT NULL)", (match,))
+    for table in ("training_programs", "mesocycles", "microcycles", "training_sessions"):
+        db.execute(f"UPDATE {table} SET deleted = 1"
+                   " WHERE team_id IN (SELECT id FROM teams WHERE deleted = 1)")
 
 
 def to_site_webp(pngs, dest):

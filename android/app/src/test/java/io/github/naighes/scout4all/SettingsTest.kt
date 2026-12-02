@@ -2,6 +2,7 @@ package io.github.naighes.scout4all
 
 import android.content.Context
 import android.telephony.TelephonyManager
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -91,6 +92,21 @@ class BareBuildTest {
         terms = true
         rule.waitForText(string(R.string.accept_terms))
         rule.onNodeWithText(string(R.string.send_statistics)).assertDoesNotExist()
+        // nothing about sending them in the terms themselves (the core tests
+        // what they say: how many depends on the contacts of the build)
+        val paragraphs = core { it.terms() }.paragraphs
+        paragraphs.forEach { rule.onNodeWithText(it).assertExists() }
+    }
+
+    @Test
+    fun theExportOfAnArchiveNamesNoChoiceAboutTheStatistics() {
+        rule.setContent { Scout4AllTheme { LocalArchivesScreen(onBack = {}) } }
+        rule.waitForText(string(R.string.local_archive_in_use))
+        rule.onNode(hasContentDescription(string(R.string.more_actions), substring = true)).performClick()
+        rule.onNode(hasText(string(R.string.export_local_archive)) and hasClickAction()).performClick()
+        rule.waitForText(string(R.string.export_holds))
+        rule.onNodeWithText(string(R.string.export_left_out_without_statistics)).assertExists()
+        rule.onNodeWithText(string(R.string.export_left_out)).assertDoesNotExist()
     }
 }
 

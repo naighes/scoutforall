@@ -43,6 +43,7 @@ pub mod training;
 pub mod trend;
 pub mod util;
 pub mod video;
+pub mod video_copy;
 
 // the tests may panic on what they don't expect (see clippy.toml)
 #[cfg(test)]

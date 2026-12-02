@@ -254,8 +254,11 @@ mod tests {
     fn video() -> VideoProfile {
         VideoProfile {
             files: vec![VideoFile {
+                name: None,
                 path: "videos/match.mp4".into(),
                 start: None,
+                size: None,
+                sha256: None,
             }],
             ..Default::default()
         }
@@ -409,6 +412,9 @@ mod tests {
             p.teams.removal(&Uuid::new_v4()).unwrap(),
             TeamRemoval::default()
         );
+
+        let going = p.teams.removed_matches(&a.id).unwrap();
+        assert_eq!(going.len(), 2);
 
         // and the removal does what the confirmation said
         p.team_writer.remove(&a.id).await.unwrap();

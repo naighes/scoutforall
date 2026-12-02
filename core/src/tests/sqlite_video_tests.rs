@@ -34,9 +34,10 @@ mod tests {
             technique::{ServeTypeEnum, TechniqueEnum},
         },
         video::{
-            Anchor, Correction, EventRef, StoredProfile, VideoFile, VideoProfile, VideoProfiles,
-            anchor_on,
+            Anchor, Correction, EventRef, Repoint, StoredProfile, VideoFile, VideoProfile,
+            VideoProfiles, anchor_on,
         },
+        video_copy::Content,
     };
     use chrono::{DateTime, Duration, FixedOffset, Utc};
     use uuid::Uuid;
@@ -174,6 +175,8 @@ mod tests {
         (team, m)
     }
 
+    const DIGEST: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
     fn event(index: usize) -> EventRef {
         EventRef::of_a(1, index)
     }
@@ -184,12 +187,18 @@ mod tests {
         VideoProfile {
             files: vec![
                 VideoFile {
+                    name: None,
                     path: "videos/20251108 182500.mp4".into(),
                     start: Some(time("2025-11-08T18:25:00.123456789+01:00")),
+                    size: Some(1_234_567_890_123),
+                    sha256: Some(DIGEST.into()),
                 },
                 VideoFile {
+                    name: Some("parte 2 del pomeriggio.mp4".into()),
                     path: "/Volumes/camera/parte 2.mp4".into(),
                     start: None,
+                    size: Some(42),
+                    sha256: None,
                 },
             ],
             anchor: Some(anchor_on(event(0), start(), 312_000)),
@@ -257,6 +266,29 @@ mod tests {
         assert_eq!(read(&p, &team, &m).await, StoredProfile::Profile(bare),);
     }
 
+    /// The files of all the matches, with what tells them; none of a
+    /// removed match.
+    #[tokio::test]
+    async fn the_files_used_by_the_matches() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        assert_eq!(p.videos.uses().await.unwrap(), vec![]);
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        let uses = p.videos.uses().await.unwrap();
+        let paths: Vec<&str> = uses.iter().map(|u| u.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["videos/20251108 182500.mp4", "/Volumes/camera/parte 2.mp4"]
+        );
+        assert_eq!(uses[0].match_id.to_string(), m.id);
+        assert_eq!(uses[0].team, team.name);
+        assert_eq!(uses[0].opponent, m.opponent);
+        assert_eq!(uses[0].start, m.date);
+        p.match_writer.remove(&team.id, &m.id).await.unwrap();
+        assert_eq!(p.videos.uses().await.unwrap(), vec![]);
+    }
+
     #[tokio::test]
     async fn the_profile_is_replaced_as_a_whole() {
         let db = database();
@@ -299,6 +331,78 @@ mod tests {
             })
             .unwrap();
         assert_eq!(start, "2025-11-08T18:25:00.123456789+01:00");
+    }
+
+    fn identity(db: &Database, path: &str) -> (Option<i64>, Option<String>) {
+        db.read(|tx| {
+            Ok(tx
+                .query_row(
+                    "SELECT size, sha256 FROM match_video_files WHERE path = ?1 LIMIT 1",
+                    [path],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap())
+        })
+        .unwrap()
+    }
+
+    /// The size and the SHA-256 of a file are in its row, and back.
+    #[tokio::test]
+    async fn the_identity_of_a_file_is_written_and_read() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        assert_eq!(
+            identity(&db, "videos/20251108 182500.mp4"),
+            (Some(1_234_567_890_123), Some(DIGEST.into()))
+        );
+        assert_eq!(
+            identity(&db, "/Volumes/camera/parte 2.mp4"),
+            (Some(42), None)
+        );
+    }
+
+    /// A screen open keeps the profile it read: saved after the identity
+    /// of a file was found, it doesn't wipe it, and it doesn't take the
+    /// one of a file of another path.
+    #[tokio::test]
+    async fn an_old_profile_keeps_the_identity_found_since() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        let bare = |path: &str| VideoFile {
+            path: path.into(),
+            ..Default::default()
+        };
+        let old = VideoProfile {
+            files: vec![bare("a.mp4"), bare("b.mp4")],
+            ..Default::default()
+        };
+        p.videos.write(&team.id, &m.id, &old).await.unwrap();
+        db.write(|tx| {
+            tx.execute(
+                "UPDATE match_video_files SET size = 7, sha256 = ?1 WHERE path = 'a.mp4'",
+                [DIGEST],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        p.videos.write(&team.id, &m.id, &old).await.unwrap();
+        assert_eq!(identity(&db, "a.mp4"), (Some(7), Some(DIGEST.into())));
+        assert_eq!(identity(&db, "b.mp4"), (None, None));
+        // what the profile says counts; a digest isn't of another size
+
+        let newer = VideoProfile {
+            files: vec![VideoFile {
+                size: Some(8),
+                ..bare("a.mp4")
+            }],
+            ..Default::default()
+        };
+        p.videos.write(&team.id, &m.id, &newer).await.unwrap();
+        assert_eq!(identity(&db, "a.mp4"), (Some(8), None));
     }
 
     /// The events by their ids: the anchor and the corrections are of the
@@ -517,6 +621,246 @@ mod tests {
             assert!(names.iter().any(|n| n == "events.json"), "{names:?}");
             assert!(!names.iter().any(|n| n.contains("video")), "{names:?}");
         }
+    }
+
+    fn repoint(from: &str, to: &str) -> Repoint {
+        Repoint {
+            from: vec![from.into()],
+            to: to.into(),
+            name: "moved.mp4".into(),
+            size: None,
+            content: None,
+        }
+    }
+
+    /// Every file moved at once, `name` kept where there was one.
+    #[tokio::test]
+    async fn all_the_files_are_repointed() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        p.videos
+            .repoint_all(&[
+                repoint("videos/20251108 182500.mp4", "/new/a.mp4"),
+                repoint("/Volumes/camera/parte 2.mp4", "/new/b.mp4"),
+            ])
+            .await
+            .unwrap();
+        let StoredProfile::Profile(stored) = read(&p, &team, &m).await else {
+            panic!("no profile");
+        };
+        let files = stored.files;
+        let seen: Vec<_> = files
+            .iter()
+            .map(|f| (f.path.as_str(), f.name.as_deref()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("/new/a.mp4", Some("moved.mp4")),
+                ("/new/b.mp4", Some("parte 2 del pomeriggio.mp4"))
+            ]
+        );
+    }
+
+    /// What a copy read of the file is kept by the files that don't know
+    /// it; a file of another size or digest is another file, left as it is.
+    /// The work of the job of the identities: the paths without a SHA-256
+    /// of the matches not removed, each once (with a size one row knows),
+    /// the oldest match first, then by path.
+    #[tokio::test]
+    async fn the_files_to_identify() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        let older = p
+            .match_writer
+            .create(
+                &team,
+                crate::match_form::MatchInput::against(
+                    "Arezzo Volley",
+                    (start() - Duration::days(7)).fixed_offset(),
+                    true,
+                    DEFAULT_MAX_SUBSTITUTIONS,
+                    "",
+                    vec![],
+                ),
+            )
+            .await
+            .unwrap();
+        let file = |path: &str, size: Option<u64>, sha256: Option<&str>| VideoFile {
+            path: path.into(),
+            size,
+            sha256: sha256.map(String::from),
+            ..Default::default()
+        };
+        let profile = |files| VideoProfile {
+            files,
+            ..Default::default()
+        };
+        p.videos
+            .write(
+                &team.id,
+                &m.id,
+                &profile(vec![
+                    file("c.mp4", Some(3), None),
+                    file("a.mp4", None, None),
+                    file("b.mp4", Some(7), Some(DIGEST)),
+                ]),
+            )
+            .await
+            .unwrap();
+        p.videos
+            .write(
+                &team.id,
+                &older.id,
+                &profile(vec![
+                    file("z.mp4", None, None),
+                    file("a.mp4", Some(4), None),
+                ]),
+            )
+            .await
+            .unwrap();
+        let pending = || async {
+            p.videos
+                .pending_identities()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|f| (f.path, f.size))
+                .collect::<Vec<_>>()
+        };
+        let at = |path: &str, size: Option<u64>| (path.to_string(), size);
+        assert_eq!(
+            pending().await,
+            [
+                at("a.mp4", Some(4)),
+                at("z.mp4", None),
+                at("c.mp4", Some(3))
+            ]
+        );
+
+        // a removed match is not read for, nor is what it knew
+        p.match_writer
+            .remove(&team.id, &older.id.to_string())
+            .await
+            .unwrap();
+        assert_eq!(pending().await, [at("a.mp4", None), at("c.mp4", Some(3))]);
+    }
+
+    #[tokio::test]
+    async fn the_identity_found_is_kept_only_by_the_same_file() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        let content = |size, digest: &str| Content {
+            size,
+            digest: digest.into(),
+        };
+        let found = "b".repeat(64);
+        // the file without a digest learns it: one row
+        let written = p
+            .videos
+            .identify(
+                &["/Volumes/camera/parte 2.mp4".into()],
+                &content(42, &found),
+            )
+            .await
+            .unwrap();
+        assert_eq!(written, 1);
+        let with = |from: &str, to: &str, content| Repoint {
+            content: Some(content),
+            ..repoint(from, to)
+        };
+        p.videos
+            .repoint_all(&[
+                with(
+                    "/Volumes/camera/parte 2.mp4",
+                    "/new/b.mp4",
+                    content(42, &found),
+                ),
+                with(
+                    "videos/20251108 182500.mp4",
+                    "/new/a.mp4",
+                    content(7, &found),
+                ),
+            ])
+            .await
+            .unwrap();
+        let identities = || async {
+            let StoredProfile::Profile(stored) = read(&p, &team, &m).await else {
+                panic!("no profile");
+            };
+            stored
+                .files
+                .into_iter()
+                .map(|f| (f.path, f.size, f.sha256))
+                .collect::<Vec<_>>()
+        };
+        let expected = [
+            (
+                "/new/a.mp4".to_string(),
+                Some(1_234_567_890_123),
+                Some(DIGEST.to_string()),
+            ),
+            ("/new/b.mp4".to_string(), Some(42), Some(found.clone())),
+        ];
+        assert_eq!(identities().await, expected);
+
+        // of another size: not this file, none learned anything
+        let written = p
+            .videos
+            .identify(&["/new/b.mp4".into()], &content(43, &"c".repeat(64)))
+            .await
+            .unwrap();
+        assert_eq!(written, 0);
+        // the same size, another digest: not this file either
+        let written = p
+            .videos
+            .identify(&["/new/b.mp4".into()], &content(42, &"c".repeat(64)))
+            .await
+            .unwrap();
+        assert_eq!(written, 0);
+        // the same identity: known already, nothing learned
+        let written = p
+            .videos
+            .identify(&["/new/b.mp4".into()], &content(42, &found))
+            .await
+            .unwrap();
+        assert_eq!(written, 0);
+        assert_eq!(identities().await, expected);
+    }
+
+    /// A file that can't be moved leaves the ones before it as they were.
+    #[tokio::test]
+    async fn repointing_all_or_nothing() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        db.write(|tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER refuse BEFORE UPDATE ON match_video_files
+                     WHEN NEW.path = '/refused.mp4'
+                     BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let before = read(&p, &team, &m).await;
+        assert!(
+            p.videos
+                .repoint_all(&[
+                    repoint("videos/20251108 182500.mp4", "/new/a.mp4"),
+                    repoint("/Volumes/camera/parte 2.mp4", "/refused.mp4"),
+                ])
+                .await
+                .is_err()
+        );
+        assert_eq!(read(&p, &team, &m).await, before);
     }
 
     /// The adapter alone, on rows not read from the database: the events

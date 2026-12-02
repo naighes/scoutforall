@@ -102,6 +102,19 @@ pub enum Contents {
     Training,
 }
 
+/// The layout of the export of a whole archive (`whole_archive`): above
+/// `FORMAT`, so the versions that don't know it ask to update.
+pub const WHOLE_FORMAT: u32 = 2;
+
+/// What an archive covers when not what `kind` says (absent in the
+/// manifest of a team or a match).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// all a local archive holds (`whole_archive`)
+    Archive,
+}
+
 /// What an archive tells of itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -112,7 +125,11 @@ pub struct Manifest {
     /// what it holds, when not what `kind` says
     #[serde(default)]
     pub contents: Option<Contents>,
-    /// the team or the match
+    /// a whole archive: its `kind` and `id` tell nothing
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+    /// the team or the match; nil for a whole archive (never null: the
+    /// versions before must read the manifest to ask to update)
     pub id: Uuid,
     /// the version of the app that exported it
     pub app_version: String,
@@ -293,6 +310,7 @@ pub fn export_with(
         schema: db::schema_version(),
         kind,
         contents,
+        scope: None,
         id,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         exported_at: now,
@@ -351,7 +369,14 @@ fn selection(tx: &Transaction, subject: Subject) -> Result<[String; 3], AppError
             ids_json(&team.into_iter().collect::<Vec<_>>()),
         ],
     )?;
-    let cited = ids(
+    let cited = cited_by(tx, &matches)?;
+    Ok([matches, json_of_ids(&teams), json_of_ids(&cited)])
+}
+
+/// The persons the matches tell of (a JSON array of their ids): in a
+/// roster, a lineup or an event.
+pub(crate) fn cited_by(tx: &Connection, matches: &str) -> Result<Vec<String>, AppError> {
+    ids(
         tx,
         &format!(
             "SELECT person_id FROM match_roster WHERE match_id IN {MATCHES}
@@ -366,9 +391,8 @@ fn selection(tx: &Transaction, subject: Subject) -> Result<[String; 3], AppError
                  AND EXISTS (SELECT 1 FROM sets s WHERE s.match_id = e.match_id
                              AND s.number = e.set_number AND s.deleted = 0)"
         ),
-        std::slice::from_ref(&matches),
-    )?;
-    Ok([matches, json_of_ids(&teams), json_of_ids(&cited)])
+        &[matches.to_string()],
+    )
 }
 
 fn ids_json(ids: &[Uuid]) -> String {
@@ -394,7 +418,7 @@ pub(crate) fn ids(tx: &Connection, sql: &str, params: &[String]) -> Result<Vec<S
 }
 
 /// Which rows of the table are exported (see `selection`).
-fn filter(table: &str) -> String {
+pub(crate) fn filter(table: &str) -> String {
     let set_kept = |alias: &str| {
         format!(
             "EXISTS (SELECT 1 FROM sets s WHERE s.match_id = {alias}.match_id
@@ -473,7 +497,7 @@ pub(crate) fn dump(
 }
 
 /// The rows of the table, those of the persons with no contacts.
-fn without_contacts((table, rows): (&str, Vec<Row>)) -> (&str, Vec<Row>) {
+pub(crate) fn without_contacts((table, rows): (&str, Vec<Row>)) -> (&str, Vec<Row>) {
     let rows = match table {
         "persons" => rows
             .into_iter()
@@ -722,7 +746,8 @@ fn staged(archive: &[u8], labels: &Labels) -> Result<(Manifest, Connection), App
         (format, schema) => Err(invalid(labels, format!("format {format}, schema {schema}"))),
     }?;
     let mut staging = db::open_in_memory_with(MIGRATIONS.get(..schema).unwrap_or(MIGRATIONS))?;
-    load(&staging, &files, labels)?;
+    let tables = TABLES.iter().chain(training_archive::OWN.iter());
+    load(&staging, tables.map(|(table, _)| *table), &files, labels)?;
     db::migrate(&mut staging, MIGRATIONS)?;
     archive_assets::stage(&staging, &files, labels)?;
     Ok((manifest, staging))
@@ -844,7 +869,11 @@ pub(crate) fn copy_team(
 
 /// The match of the archive read and replayed with its rows: a value
 /// this version doesn't know makes the archive not valid.
-fn staged_replays(staged: &Transaction, m: &Row, language: &Language) -> Result<(), AppError> {
+pub(crate) fn staged_replays(
+    staged: &Transaction,
+    m: &Row,
+    language: &Language,
+) -> Result<(), AppError> {
     let labels = language.labels();
     let (id, team) = (
         text(m, "id").unwrap_or_default(),
@@ -860,30 +889,28 @@ fn staged_replays(staged: &Transaction, m: &Row, language: &Language) -> Result<
 
 /// The rows of the archive in the database of its schema: its constraints
 /// check them.
-fn load(
+pub(crate) fn load<'a>(
     staging: &Connection,
+    mut tables: impl Iterator<Item = &'a str>,
     files: &[(String, Vec<u8>)],
     labels: &Labels,
 ) -> Result<(), AppError> {
-    TABLES
-        .iter()
-        .chain(training_archive::OWN.iter())
-        .try_for_each(|(table, _)| {
-            let name = format!("{table}.json");
-            let rows: Vec<Row> = match files.iter().find(|(file, _)| *file == name) {
-                Some((_, data)) => serde_json::from_slice(data).map_err(|e| invalid(labels, e)),
-                None => Ok(vec![]),
-            }?;
-            let known = columns(staging, table)?;
-            // the images are only those of their index (`archive_assets`):
-            // v1.3.0 left pointers, to none, in the rows of the training
-            rows.into_iter()
-                .try_for_each(|mut row| {
-                    archive_assets::strip(&mut row);
-                    insert(staging, table, &known, &row)
-                })
-                .map_err(|e| invalid(labels, e))
-        })
+    tables.try_for_each(|table| {
+        let name = format!("{table}.json");
+        let rows: Vec<Row> = match files.iter().find(|(file, _)| *file == name) {
+            Some((_, data)) => serde_json::from_slice(data).map_err(|e| invalid(labels, e)),
+            None => Ok(vec![]),
+        }?;
+        let known = columns(staging, table)?;
+        // the images are only those of their index (`archive_assets`):
+        // v1.3.0 left pointers, to none, in the rows of the training
+        rows.into_iter()
+            .try_for_each(|mut row| {
+                archive_assets::strip(&mut row);
+                insert(staging, table, &known, &row)
+            })
+            .map_err(|e| invalid(labels, e))
+    })
 }
 
 /// The values of the key of a row of the table.

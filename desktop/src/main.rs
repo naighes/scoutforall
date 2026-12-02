@@ -8,8 +8,14 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agenda;
+mod archive_copy_out;
+mod archive_export;
+mod archive_import;
+mod archive_list;
+mod archive_relink;
 mod calendar;
 mod charts;
+mod collect;
 mod compare;
 mod competitions;
 mod countries;
@@ -18,11 +24,13 @@ mod dvw;
 mod editors;
 mod events;
 mod field;
+mod file_manager;
 mod form;
 mod game;
 mod general;
 mod head;
 mod home;
+mod identity_job;
 mod keymap;
 mod live;
 mod notice;
@@ -48,8 +56,9 @@ mod update;
 mod venue_choice;
 mod venues;
 mod video;
+mod video_removal;
 
-use scout4all_mobile::clock::{ClockExt, SystemClock};
+use scout4all_mobile::clock::{Clock, ClockExt, SystemClock};
 use {
     game::MatchScreen,
     home::HomeScreen,
@@ -60,7 +69,7 @@ use {
     },
     scout4all_core::{scouting::ChoiceOrder, shapes::enums::LanguageEnum},
     scout4all_keys::{BACK_KEY, KeyCombination, SETTINGS_KEY, ScoutingKeys},
-    scout4all_mobile::{Home, Scout4All},
+    scout4all_mobile::{ExportedArchive, Home, Scout4All},
     scouting::{Outcome, ScoutingScreen},
     settings::SettingsScreen,
     std::{
@@ -235,6 +244,7 @@ enum Go {
     Unpark,
     /// the file of the video to choose
     PickVideo,
+    PickVideoFolder,
     /// a frame of the video to allocate before it's shown
     VideoFrame(Box<video::Frame>),
     /// the video source of the match, to record it
@@ -299,6 +309,11 @@ struct App {
     /// the statistics the actions were picked in, while they're watched
     /// in the video: back to them as they were
     parked: Option<Box<stats::StatsScreen>>,
+    /// the job reading the files of the videos, none for the screenshots;
+    /// ended with the app
+    identities: Option<identity_job::IdentityJob>,
+    /// the disk was needed by something else at the last look
+    disk_busy: bool,
 }
 
 /// The self update (`update`), as the bar shows it.
@@ -325,6 +340,10 @@ enum Message {
     /// the door on the bar: the app closed (all is saved as it's made)
     Quit,
     OpenSettings,
+    /// another archive to work on, none for the default one
+    ChangeArchive(Option<String>),
+    /// the archive chosen: the app to be read again on it (`Main`)
+    Reopen,
     Home(home::Message),
     Competitions(competitions::Message),
     Venues(venues::Message),
@@ -345,6 +364,12 @@ enum Message {
     Exported(Option<PathBuf>, transfer::Content),
     /// the file chosen (none: none) to import into the team, if given
     Picked(Option<String>, Option<transfer::Picked>),
+    /// the file of a whole archive chosen, from the page of the archives
+    ArchivePicked(Option<transfer::Picked>),
+    /// the folder of the missing videos of the archive
+    RelinkFolderPicked(Option<PathBuf>),
+    /// where to copy the videos of the archive out to
+    CopyFolderPicked(Option<PathBuf>),
     Importing(transfer::Message),
     Sharing(transfer::ShareMessage),
     /// the sheet of the system shown, or why not
@@ -442,17 +467,17 @@ impl App {
             recorder: None,
             recorder_status: None,
             parked: None,
+            identities: None,
+            disk_busy: false,
         }
     }
 
     /// Reads the configuration and the data: on a thread, the splash on
     /// screen meanwhile. `quiet` for the screenshots: nothing sent, no
     /// terms over the screens.
-    fn load(quiet: bool) -> App {
-        let dir = data_dir().unwrap_or_else(|| PathBuf::from(".scout4all"));
+    fn load(dir: PathBuf, clock: Arc<dyn Clock>, quiet: bool) -> App {
         let (language, keys, theme) = config(&dir);
         let strings = strings::strings(language);
-        let clock = Arc::new(SystemClock);
         let core = Scout4All::with_clock(
             dir.to_string_lossy().into_owned(),
             language.to_string(),
@@ -485,8 +510,9 @@ impl App {
         };
         // the recordings cut short last time (the app closed while
         // recording): made videos of their matches
-        let folder = live::LiveConfig::read(&app.dir).folder(&app.dir);
-        for recovered in live::recover(&app.core, &app.dir, &folder) {
+        let folders =
+            live::LiveConfig::read(&app.dir).folders_left_over(&app.dir, app.core.archive_folder());
+        for recovered in folders.iter().flat_map(|f| live::recover(&app.core, f)) {
             match recovered {
                 Ok(name) => app.notice = Some(ui::fill(strings.recording_recovered, &[name])),
                 Err(e) => app.error = Some(ui::fill(strings.recording_failed, &[e])),
@@ -497,9 +523,42 @@ impl App {
         // are queued, again with a backoff while some are left
         if !quiet {
             app.core.send_in_background();
+            app.identities = Some(identity_job::IdentityJob::start(app.core.clone()));
         }
         let _ = app.go(Go::Home);
         app
+    }
+
+    /// The archive chosen remembered, then the app to be read again on it,
+    /// from its home. Not while recording (the video would be cut short),
+    /// nor while the app updates itself (it starts again anyway).
+    fn change_archive(&mut self, archive: Option<String>) -> Task<Message> {
+        let open = self.core.open_archive();
+        if matches!(&self.screen, Screen::Video(screen) if screen.copying()) {
+            // the screen says why: not behind the settings
+            self.close_settings();
+            if let Screen::Video(screen) = &mut self.screen {
+                screen.refuse_leaving(self.strings);
+            }
+            return Task::none();
+        }
+        match (&self.update, &self.recorder) {
+            (Update::Installing(_), _) => Task::none(),
+            (_, Some(_)) => {
+                self.error = Some(self.strings.archive_while_recording.to_string());
+                Task::none()
+            }
+            // chosen also when it's the one open: it may be open in place
+            // of one chosen that couldn't be
+            (_, None) => match self.core.choose_archive(archive.clone()) {
+                Ok(()) if archive == open => Task::none(),
+                Ok(()) => Task::done(Message::Reopen),
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    Task::none()
+                }
+            },
+        }
     }
 
     /// The title of the screen, in the middle of the bar.
@@ -545,6 +604,19 @@ impl App {
 
     /// Opens the screen `go` leads to; an error stays on the one shown.
     fn go(&mut self, go: Go) -> Task<Message> {
+        // the files added or relinked on the screen left are looked at
+        if let (Some(job), false) = (&self.identities, matches!(go, Go::Stay | Go::VideoFrame(_))) {
+            job.kick();
+        }
+        // a copy of videos isn't left behind
+        match (&mut self.screen, &go) {
+            (_, Go::Stay | Go::VideoFrame(_)) => {}
+            (Screen::Video(screen), _) if screen.copying() => {
+                screen.refuse_leaving(self.strings);
+                return Task::none();
+            }
+            _ => {}
+        }
         let core = self.core.clone();
         // what the screen opened asks for next
         let mut then = None;
@@ -651,6 +723,7 @@ impl App {
                         m,
                         the_match.opponent,
                         self.dir.clone(),
+                        core.archive_folder().to_path_buf(),
                         core.clock(),
                     )))
                 }),
@@ -689,6 +762,11 @@ impl App {
             Go::PickVideo => {
                 return Task::perform(video::pick(self.strings.video_files), |path| {
                     Message::Video(video::Message::Chosen(path))
+                });
+            }
+            Go::PickVideoFolder => {
+                return Task::perform(pick_folder(), |folder| {
+                    Message::Video(video::Message::RelinkIn(folder))
                 });
             }
             Go::Stats(team, m, of_b) => stats::StatsScreen::new(core, team, m).map(|screen| {
@@ -882,6 +960,20 @@ impl App {
         }
     }
 
+    /// The whole archive made: shared or saved, as chosen before making it.
+    fn archive_exported(&mut self, file: ExportedArchive, share: bool) -> Task<Message> {
+        self.sharing = Some(transfer::Sharing {
+            heading: self.strings.export_local_archive.to_string(),
+            name: file.file_name,
+            content: transfer::Content::Bytes(Arc::new(file.bytes)),
+            archive: None,
+        });
+        self.sharing(match share {
+            true => transfer::ShareMessage::Share,
+            false => transfer::ShareMessage::Save,
+        })
+    }
+
     /// The file written where chosen.
     fn exported(&mut self, path: Option<PathBuf>, content: &transfer::Content) {
         let s = self.strings;
@@ -973,14 +1065,58 @@ impl App {
         }
     }
 
+    /// Whether something else needs the disk: a recording, a copy of
+    /// videos, a video playing, what's done from the settings with them.
+    fn disk_needed(&self) -> bool {
+        let screen = match &self.screen {
+            Screen::Video(screen) => screen.copying() || screen.playing(),
+            _ => false,
+        };
+        self.recorder.is_some() || screen || self.busy().is_some()
+    }
+
+    /// The job of the identities told whether it waits, and asked to look
+    /// again when the disk is free again.
+    fn sync_identities(&mut self) {
+        let busy = self.disk_needed();
+        let freed = self.disk_busy && !busy;
+        self.disk_busy = busy;
+        if let Some(job) = &self.identities {
+            job.pause(busy);
+            if freed {
+                job.kick();
+            }
+        }
+    }
+
     fn open_settings(&mut self) {
-        self.settings = Some(SettingsScreen::new(
+        let mut settings = SettingsScreen::new(
             self.core.clone(),
             self.dir.clone(),
             self.keys.clone(),
             self.language,
             self.strings,
-        ));
+        );
+        // the videos aren't collected or found again while one is being
+        // written: one copy at a time, the disk left to the recording, and
+        // the paths to the one writing them
+        let held = match (&self.recorder, &self.screen) {
+            (Some(_), _) => Some(self.strings.videos_while_recording),
+            (None, Screen::Video(screen)) if screen.copying() => {
+                Some(self.strings.copy_in_progress)
+            }
+            _ => None,
+        };
+        settings.archives.hold(held);
+        self.settings = Some(settings);
+    }
+
+    /// What's being done from the settings, not to be left behind: the
+    /// videos collected, an archive exported or imported.
+    fn busy(&self) -> Option<&'static str> {
+        self.settings
+            .as_ref()
+            .and_then(|s| s.archives.busy(self.strings))
     }
 
     /// The screen shown, to open again: in another language.
@@ -1066,9 +1202,13 @@ impl App {
 
     fn close_settings(&mut self) {
         if let Some(settings) = self.settings.take() {
+            let repointed = settings.archives.repointed;
             self.keys = settings.keys;
-            if let Screen::Scouting(screen) = &mut self.screen {
-                screen.set_keys(self.keys.clone());
+            match &mut self.screen {
+                Screen::Scouting(screen) => screen.set_keys(self.keys.clone()),
+                // the videos collected meanwhile
+                Screen::Video(screen) if repointed => screen.reread(),
+                _ => {}
             }
         }
     }
@@ -1130,6 +1270,7 @@ impl App {
                 Task::none()
             }
             Message::PreviewTick => self.preview_tick(),
+            Message::ChangeArchive(archive) => self.change_archive(archive),
             Message::PreviewAllocated(frame, handle, allocation) => {
                 self.recording_preview.allocated(frame, handle, allocation);
                 Task::none()
@@ -1139,9 +1280,10 @@ impl App {
         let handled = Task::batch([handled, self.video_window(), self.preview_window()]);
         // the terms or the licenses read, scrolled by the keys
         let reading = terms_scroll.or_else(|| {
-            self.settings
-                .as_mut()
-                .and_then(|settings| settings.general.take_scroll())
+            self.settings.as_mut().and_then(|settings| {
+                let read = settings.general.take_scroll();
+                read.or_else(|| settings.archives.take_scroll())
+            })
         });
         let handled = match reading {
             Some(scroll) => Task::batch([handled, general::scrolled(scroll)]),
@@ -1253,9 +1395,9 @@ impl App {
         };
         let status = recorder.status();
         for done in recorder.take_done() {
-            let attached = done.result.and_then(|_| {
-                live::attach(&self.core, &self.dir, &done.base, &done.mp4, done.started)
-            });
+            let attached = done
+                .result
+                .and_then(|_| live::attach(&self.core, &done.base, &done.mp4, done.started));
             let path = done.mp4.display().to_string();
             match (attached, done.out_of_space) {
                 (Ok(()), false) => self.notice = Some(ui::fill(s.recording_saved, &[path])),
@@ -1500,6 +1642,24 @@ impl App {
                 return Task::none();
             }
             Message::Picked(_, None) => return Task::none(),
+            Message::ArchivePicked(picked) => {
+                if let (Some(settings), Some(picked)) = (&mut self.settings, picked) {
+                    settings.picked_archive(s, picked.bytes);
+                }
+                return Task::none();
+            }
+            Message::CopyFolderPicked(folder) => {
+                if let Some(settings) = &mut self.settings {
+                    settings.picked_copy_folder(folder);
+                }
+                return Task::none();
+            }
+            Message::RelinkFolderPicked(folder) => {
+                if let Some(settings) = &mut self.settings {
+                    settings.picked_relink_folder(folder);
+                }
+                return Task::none();
+            }
             Message::Shared(Err(e)) => {
                 self.error = Some(e);
                 return Task::none();
@@ -1521,12 +1681,18 @@ impl App {
             return self.sharing(chosen);
         }
         if let Message::Quit = message {
+            self.identities = None;
             return iced::exit();
         }
         if self.on_terms(&message) {
             return Task::none();
         }
         if let Message::GoHome = message {
+            // what's being done isn't left behind
+            if let Some(why) = self.busy() {
+                self.error = Some(why.to_string());
+                return Task::none();
+            }
             self.importing = None;
             self.close_settings();
             return self.go(Go::Home);
@@ -1565,6 +1731,21 @@ impl App {
                 return Task::none();
             }
             Some(settings::Outcome::Stay) => return self.follow_language(),
+            Some(settings::Outcome::Archive(archive)) => {
+                return Task::done(Message::ChangeArchive(archive));
+            }
+            Some(settings::Outcome::PickArchive) => {
+                return Task::perform(transfer::pick_archive(s.archives), Message::ArchivePicked);
+            }
+            Some(settings::Outcome::PickCopyFolder) => {
+                return Task::perform(pick_folder(), Message::CopyFolderPicked);
+            }
+            Some(settings::Outcome::PickRelinkFolder) => {
+                return Task::perform(pick_folder(), Message::RelinkFolderPicked);
+            }
+            Some(settings::Outcome::Exported { file, share }) => {
+                return self.archive_exported(file, share);
+            }
             None => {}
         }
         let core = self.core.clone();
@@ -1593,10 +1774,14 @@ impl App {
                 venues_go(screen.back_to.clone(), screen.key(s, ck))
             }
             (Message::Team(m), Screen::Team(screen)) => {
-                team_go(&screen.team_id.clone(), screen.update(s, m))
+                let outcome = screen.update(s, m);
+                self.error = screen.not_deleted.take().or(self.error.take());
+                team_go(&screen.team_id, outcome)
             }
             (Message::Key(ck), Screen::Team(screen)) => {
-                team_go(&screen.team_id.clone(), screen.key(s, ck))
+                let outcome = screen.key(s, ck);
+                self.error = screen.not_deleted.take().or(self.error.take());
+                team_go(&screen.team_id, outcome)
             }
             (Message::Training(m), Screen::Training(screen)) => {
                 training_go(&screen.team_id.clone(), screen.update(s, m))
@@ -1606,10 +1791,12 @@ impl App {
             }
             (Message::Match(m), Screen::Match(screen)) => {
                 let outcome = screen.update(s, m);
+                self.error = screen.not_deleted.take().or(self.error.take());
                 match_go(screen, outcome)
             }
             (Message::Key(ck), Screen::Match(screen)) => {
                 let outcome = screen.key(s, ck);
+                self.error = screen.not_deleted.take().or(self.error.take());
                 match_go(screen, outcome)
             }
             (Message::Stats(m), Screen::Stats(screen)) => {
@@ -1850,7 +2037,7 @@ impl App {
         let content = match self.failure() {
             Some(why) => notice::dialog(
                 content,
-                &notice::Notice::error(why.clone()),
+                &notice::Notice::refused_or_failed(s, why),
                 s,
                 Message::Dismiss,
                 c,
@@ -1924,6 +2111,9 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         // the frames of the video, while it plays or a frame is on its way
         let video = match (&self.screen, &self.settings) {
+            (_, Some(_)) if self.busy().is_some() => window::frames().map(|_| {
+                Message::Settings(settings::Message::Archives(archive_list::Message::Tick))
+            }),
             (Screen::Video(screen), None) if screen.awake() => {
                 window::frames().map(|_| Message::Video(video::Message::Tick))
             }
@@ -2086,6 +2276,7 @@ fn video_go(screen: &video::VideoScreen, outcome: video::Outcome) -> Go {
         video::Outcome::Back if screen.is_clips() => Go::Unpark,
         video::Outcome::Back => Go::Match(screen.team_id.clone(), screen.match_id.clone()),
         video::Outcome::Choose => Go::PickVideo,
+        video::Outcome::Relink => Go::PickVideoFolder,
         video::Outcome::Allocate(frame, handle) => Go::VideoFrame(Box::new((frame, handle))),
         video::Outcome::Montage => Go::Montage,
         video::Outcome::Share(path, heading) => Go::Share(heading, path),
@@ -2190,6 +2381,9 @@ struct Main {
     /// the system's theme is dark, given to the app once it's read
     system_dark: bool,
     first_frame: OnceLock<()>,
+    /// while the app is read again on another archive: the newer release
+    /// the one before was offering, for the one to come
+    reopening: Option<Update>,
     /// the screenshots asked with `--shots`
     shots: Option<shots::Shots>,
 }
@@ -2205,10 +2399,8 @@ impl Main {
             None => None,
         };
         let quiet = shots.is_some();
-        let (tx, rx) = iced::futures::channel::oneshot::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(App::load(quiet));
-        });
+        let dir = data_dir().unwrap_or_else(|| PathBuf::from(".scout4all"));
+        let loaded = Main::read(dir, Arc::new(SystemClock), quiet);
         // the app's window: the others (the video's) open from it; for the
         // screenshots, the size of the plan
         let settings = match &shots {
@@ -2230,11 +2422,9 @@ impl Main {
             app: None,
             system_dark: true,
             first_frame: OnceLock::new(),
+            reopening: None,
             shots,
         };
-        let loaded = Task::perform(async move { rx.await.ok() }, |app| {
-            Message::Loaded(Loaded(Arc::new(Mutex::new(app))))
-        });
         // the system's theme: not for the screenshots, always dark
         let theme = match quiet {
             true => Task::none(),
@@ -2243,8 +2433,38 @@ impl Main {
         (main, Task::batch([opened.discard(), loaded, theme]))
     }
 
+    /// The app read on its thread (`App::load`), then `Loaded`.
+    fn read(dir: PathBuf, clock: Arc<dyn Clock>, quiet: bool) -> Task<Message> {
+        let (tx, rx) = iced::futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(App::load(dir, clock, quiet));
+        });
+        Task::perform(async move { rx.await.ok() }, |app| {
+            Message::Loaded(Loaded(Arc::new(Mutex::new(app))))
+        })
+    }
+
+    /// The splash again while the app is read on the archive chosen: the
+    /// app on the one before gone first, with its other windows.
+    fn reopen(&mut self) -> Task<Message> {
+        let Some(app) = self.app.take() else {
+            return Task::none();
+        };
+        let windows = [app.video_window, app.preview_window]
+            .into_iter()
+            .flatten()
+            .map(window::close);
+        let closed = Task::batch(windows);
+        let (dir, clock) = (app.dir.clone(), app.core.clock());
+        self.reopening = Some(app.update.clone());
+        drop(app);
+        self.splash = Some(splash::Splash::new());
+        Task::batch([closed, Main::read(dir, clock, self.shots.is_some())])
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = match (message, &mut self.splash, &mut self.app) {
+            (Message::Reopen, _, _) => self.reopen(),
             (Message::Frame(now), Some(splash), _) => {
                 splash.tick(now);
                 Task::none()
@@ -2263,10 +2483,14 @@ impl Main {
                     eprintln!("data read after {} ms", started.elapsed().as_millis());
                 }
                 // a newer release, looked for once the app is there (not
-                // for the screenshots)
-                match self.shots {
-                    Some(_) => Task::none(),
-                    None => Task::perform(update::newer(), Message::UpdateFound),
+                // for the screenshots); read again, as it was
+                match (self.reopening.take(), &self.shots, &mut self.app) {
+                    (Some(offered), _, Some(app)) => {
+                        app.update = offered;
+                        Task::none()
+                    }
+                    (None, None, _) => Task::perform(update::newer(), Message::UpdateFound),
+                    _ => Task::none(),
                 }
             }
             (Message::SystemTheme(mode), _, app) => {
@@ -2284,11 +2508,26 @@ impl Main {
             (Message::Shot(message), _, Some(_)) => return self.shot(message),
             // the answer can come while the splash is still on
             (message @ Message::UpdateFound(_), _, Some(app)) => app.update(message),
-            (Message::WindowClosed(id), _, _) if id == self.window => iced::exit(),
+            // or while the app is read again on another archive
+            (Message::UpdateFound(found), _, None) => {
+                if let Some(offered) = &mut self.reopening {
+                    *offered = found.map_or(Update::None, Update::Available);
+                }
+                Task::none()
+            }
+            (Message::WindowClosed(id), _, _) if id == self.window => {
+                if let Some(app) = &mut self.app {
+                    app.identities = None;
+                }
+                iced::exit()
+            }
             (message @ Message::WindowClosed(_), _, Some(app)) => app.update(message),
             (message, None, Some(app)) => app.update(message),
             _ => Task::none(),
         };
+        if let Some(app) = &mut self.app {
+            app.sync_identities();
+        }
         if let (Some(splash), Some(_)) = (&self.splash, &self.app)
             && splash.done()
         {
@@ -2461,6 +2700,7 @@ fn save(sharing: transfer::Sharing) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scout4all_mobile::clock::TestClock;
 
     /// The gyms opened from the training of a team go back to it; from
     /// the home, home.
@@ -2532,5 +2772,137 @@ mod tests {
         app.on_terms(&Message::Key(scout4all_keys::key!(enter)));
         assert!(app.terms.is_none());
         assert!(app.core.terms_seen());
+    }
+
+    fn shown(app: App) -> Main {
+        Main {
+            window: window::Id::unique(),
+            splash: None,
+            app: Some(app),
+            system_dark: true,
+            first_frame: OnceLock::new(),
+            reopening: None,
+            shots: None,
+        }
+    }
+
+    fn on_data(dir: &tempfile::TempDir) -> App {
+        let core = Scout4All::for_tests(path(dir), "it".into()).unwrap();
+        App::on(
+            core,
+            dir.path().to_path_buf(),
+            LanguageEnum::It,
+            ScoutingKeys::default().normalized(),
+            None,
+        )
+    }
+
+    #[test]
+    fn another_archive_is_remembered_then_the_app_read_again_with_the_splash() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_data(&dir);
+        let other = app.core.create_local_archive("Beach".into()).unwrap();
+        app.update = Update::Available("9.0.0".into());
+        let mut main = shown(app);
+
+        let _ = main.update(Message::ChangeArchive(Some(other.clone())));
+        let _ = main.update(Message::Reopen);
+
+        assert!(main.app.is_none());
+        assert!(main.splash.is_some());
+        assert_eq!(main.reopening, Some(Update::Available("9.0.0".into())));
+        let read = App::load(dir.path().to_path_buf(), Arc::new(TestClock::new()), true);
+        assert_eq!(read.core.open_archive(), Some(other));
+        assert!(matches!(read.screen, Screen::Home(_)));
+
+        let _ = main.update(Message::Loaded(Loaded(Arc::new(Mutex::new(Some(read))))));
+
+        let app = main.app.as_ref().unwrap();
+        assert_eq!(app.update, Update::Available("9.0.0".into()));
+        assert!(main.reopening.is_none());
+    }
+
+    #[test]
+    fn an_archive_gone_is_told_and_the_app_stays_on_the_open_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_data(&dir);
+
+        let _ = app.update(Message::ChangeArchive(Some(
+            "00000000-0000-0000-0000-000000000000".into(),
+        )));
+
+        assert!(app.error.is_some());
+        assert_eq!(app.core.open_archive(), None);
+    }
+
+    /// The job of the identities waits while the disk is needed (here a
+    /// recording) and, once it's free, goes on and reads what's left.
+    #[test]
+    fn the_identities_wait_while_the_disk_is_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, team, m) = video::screen_tests::imported(&dir);
+        let files = tempfile::tempdir().unwrap();
+        let path = files.path().join("a.mp4");
+        std::fs::write(&path, b"abc").unwrap();
+        core.clone()
+            .video_review(team, m, scout4all_mobile::MatchSide::A, None)
+            .unwrap()
+            .add_files(
+                vec![scout4all_mobile::video::NewVideoFile {
+                    path: path.to_string_lossy().into_owned(),
+                    name: "a.mp4".into(),
+                    size: None,
+                    sha256: None,
+                }],
+                0,
+            )
+            .unwrap();
+        let mut app = App::on(
+            core.clone(),
+            dir.path().to_path_buf(),
+            LanguageEnum::It,
+            ScoutingKeys::default().normalized(),
+            None,
+        );
+        app.identities = Some(identity_job::IdentityJob::start_as(core.clone(), true));
+        let paused = |app: &App| app.identities.as_ref().is_some_and(|j| j.paused());
+
+        app.recorder = Some(live::capture::Capture::idle());
+        app.sync_identities();
+        assert!(paused(&app));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(
+            core.pending_identities().unwrap().len(),
+            1,
+            "read while recording"
+        );
+
+        app.recorder = None;
+        app.sync_identities();
+        assert!(!paused(&app));
+        // 20 seconds at most, counted in waits
+        let read = (0..1000).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            core.pending_identities().unwrap().is_empty()
+        });
+        assert!(read, "not read once the disk was free");
+    }
+
+    #[test]
+    fn no_other_archive_while_recording() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_data(&dir);
+        let other = app.core.create_local_archive("Beach".into()).unwrap();
+        app.recorder = Some(live::capture::Capture::idle());
+
+        let _ = app.update(Message::ChangeArchive(Some(other)));
+
+        assert_eq!(
+            app.error.as_deref(),
+            Some(app.strings.archive_while_recording)
+        );
+        // nothing remembered: the next start opens the same one
+        let read = App::load(dir.path().to_path_buf(), Arc::new(TestClock::new()), true);
+        assert_eq!(read.core.open_archive(), None);
     }
 }

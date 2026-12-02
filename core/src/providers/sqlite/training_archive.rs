@@ -61,7 +61,7 @@ const TEAMS_TABLE: (&str, &str) = ("teams", "id");
 /// The sessions of the team not removed, to chose their children by.
 const SESSIONS_KEPT: &str = "(SELECT id FROM training_sessions WHERE team_id IN (SELECT value FROM json_each(?2)) AND deleted = 0)";
 
-fn filter(table: &str) -> String {
+pub(crate) fn filter(table: &str) -> String {
     match table {
         "persons" => format!("id IN {CITED}"),
         "venues" => format!(
@@ -121,7 +121,7 @@ pub(crate) fn tables(db: &Database, team: Uuid) -> Result<Vec<(&'static str, Vec
 
 /// A cycle or a session whose parent isn't exported (removed) goes free:
 /// the archive must load by itself.
-fn freed(mut tables: Vec<(&'static str, Vec<Row>)>) -> Vec<(&'static str, Vec<Row>)> {
+pub(crate) fn freed(mut tables: Vec<(&'static str, Vec<Row>)>) -> Vec<(&'static str, Vec<Row>)> {
     let ids_of = |tables: &[(&str, Vec<Row>)], name: &str| -> Vec<String> {
         tables
             .iter()

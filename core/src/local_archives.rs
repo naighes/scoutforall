@@ -6,12 +6,18 @@
 //!
 //! The default archive has no id, no descriptor and a name of the app's:
 //! it can't be renamed nor deleted from here.
+//!
+//! No two archives have the same name, whatever the case: the one of the
+//! default archive is taken too, in every language of the app.
 
 use crate::{
     errors::{AppError, IOError},
+    localization::{Labels, labels},
+    shapes::enums::LanguageEnum,
     storage::{Store, StoreEntry, layout, write_json},
 };
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 /// An archive beside the default one.
@@ -27,12 +33,26 @@ pub struct LocalArchive {
 pub enum LocalArchiveError {
     #[error("an archive needs a name")]
     EmptyName,
+    #[error("another archive has that name")]
+    NameTaken,
     #[error("no such archive")]
     NotFound,
     #[error("the open archive can't be deleted")]
     Open,
     #[error(transparent)]
     Storage(#[from] AppError),
+}
+
+impl LocalArchiveError {
+    pub fn message(&self, labels: &Labels) -> String {
+        match self {
+            Self::EmptyName => labels.name_cannot_be_empty.to_string(),
+            Self::NameTaken => labels.archive_name_taken.to_string(),
+            Self::NotFound => labels.archive_not_found.to_string(),
+            Self::Open => labels.archive_is_open.to_string(),
+            Self::Storage(e) => e.message(labels),
+        }
+    }
 }
 
 /// `archive.json`: the fields of a newer version are kept as they are.
@@ -71,6 +91,7 @@ pub async fn list(store: &dyn Store) -> Result<Vec<LocalArchive>, AppError> {
 /// A new empty archive.
 pub async fn create(store: &dyn Store, name: &str) -> Result<LocalArchive, LocalArchiveError> {
     let name = trimmed(name)?;
+    free(store, &name, None).await?;
     let id = Uuid::new_v4();
     write(
         store,
@@ -91,6 +112,7 @@ pub async fn create(store: &dyn Store, name: &str) -> Result<LocalArchive, Local
 pub async fn rename(store: &dyn Store, id: Uuid, name: &str) -> Result<(), LocalArchiveError> {
     let name = trimmed(name)?;
     existing(store, &id).await?;
+    free(store, &name, Some(id)).await?;
     let kept = descriptor(store, &id).await?.unwrap_or_default();
     write(store, &id, Descriptor { name, ..kept }).await?;
     Ok(())
@@ -113,10 +135,39 @@ pub async fn delete(
     }
 }
 
-fn trimmed(name: &str) -> Result<String, LocalArchiveError> {
+pub(crate) fn trimmed(name: &str) -> Result<String, LocalArchiveError> {
     match name.trim() {
         "" => Err(LocalArchiveError::EmptyName),
         name => Ok(name.to_string()),
+    }
+}
+
+/// `name` as compared: composed (NFC, so "à" and "a" + accent are the
+/// same), then lowercase.
+fn folded(name: &str) -> String {
+    name.nfc().collect::<String>().to_lowercase()
+}
+
+/// An error when `name` is the one of the default archive or of an archive
+/// other than `own`.
+pub(crate) async fn free(
+    store: &dyn Store,
+    name: &str,
+    own: Option<Uuid>,
+) -> Result<(), LocalArchiveError> {
+    let wanted = folded(name);
+    let same = |other: &str| folded(other.trim()) == wanted;
+    let default = LanguageEnum::ALL
+        .into_iter()
+        .any(|language| same(labels(language).main_archive));
+    let taken = default
+        || list(store)
+            .await?
+            .iter()
+            .any(|a| Some(a.id) != own && a.name.as_deref().is_some_and(same));
+    match taken {
+        true => Err(LocalArchiveError::NameTaken),
+        false => Ok(()),
     }
 }
 
@@ -133,6 +184,20 @@ async fn descriptor(store: &dyn Store, id: &Uuid) -> Result<Option<Descriptor>, 
         .await?
         .map(|bytes| serde_json::from_slice(&bytes).map_err(|e| AppError::IO(IOError::from(e))))
         .transpose()
+}
+
+/// The descriptor of an archive being made in `folder`, not yet listed.
+pub(crate) async fn describe(store: &dyn Store, folder: &str, name: &str) -> Result<(), AppError> {
+    let descriptor = Descriptor {
+        name: name.to_string(),
+        ..Descriptor::default()
+    };
+    write_json(
+        store,
+        &layout::child(folder, layout::ARCHIVE_DESCRIPTOR),
+        &descriptor,
+    )
+    .await
 }
 
 async fn write(store: &dyn Store, id: &Uuid, descriptor: Descriptor) -> Result<(), AppError> {

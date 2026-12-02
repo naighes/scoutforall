@@ -4,7 +4,8 @@
 //! The profile is saved in the database (`SqliteVideoProfiles`, TODO/001
 //! step 15); the versions before it saved it in `video.json`, next to the
 //! other files of the match (read by `legacy` for the migration). The
-//! exports leave it out, since its paths are of this computer.
+//! exports of a team or a match leave it out, since its paths are of this
+//! computer; the one of a whole archive rewrites them (`whole_archive`).
 //!
 //! Where an event is: `offset = event.timestamp − anchor.at +
 //! anchor.offset_ms`. The anchor is chosen by the user (an event and the
@@ -23,12 +24,18 @@
 //! event, a correction (`with_time`): the anchor moves by tying the video to
 //! an event at a moment of it, or by shifting it.
 
-use crate::{domain::Side, errors::AppError, shapes::r#match::MatchEntry};
+use crate::{
+    domain::Side, errors::AppError, shapes::r#match::MatchEntry, storage::layout,
+    video_copy::Content,
+};
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Component, Path, PathBuf},
+};
 use uuid::Uuid;
 
 /// The version of the profile this version reads (`video.json` of the
@@ -171,14 +178,25 @@ impl VideoProfile {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VideoFile {
     /// Relative to the folder of the data when in it (`stored_path`), so
     /// that the folder can be moved; absolute otherwise.
     pub path: String,
+    /// As it was chosen, when the path doesn't tell it (a document of
+    /// Android): what a file moved is found again by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// When it starts: from its name or given by the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<DateTime<FixedOffset>>,
+    /// Size in bytes, when known: what tells a file from another of the
+    /// same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// SHA-256 of the content (64 lowercase hex digits), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// The time of an event and the moment of the video it happens at.
@@ -242,11 +260,136 @@ pub enum StoredProfile {
     Profile(VideoProfile),
 }
 
+/// A file of the video of a match, with what tells the match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoUse {
+    pub match_id: Uuid,
+    /// of team A
+    pub team: String,
+    pub opponent: String,
+    pub start: DateTime<FixedOffset>,
+    /// as saved
+    pub path: String,
+    /// as the user named it, when told
+    pub name: Option<String>,
+    /// in bytes, when known
+    pub size: Option<u64>,
+}
+
+/// The matches among `uses` with the file of the saved path, `own` left
+/// out, each once.
+pub fn users_of<'a>(
+    archive_folder: &Path,
+    uses: &'a [VideoUse],
+    stored: &str,
+    own: Option<Uuid>,
+) -> Vec<&'a VideoUse> {
+    let file = resolved_path(archive_folder, stored);
+    uses.iter()
+        .filter(|u| Some(u.match_id) != own && resolved_path(archive_folder, &u.path) == file)
+        .fold(vec![], |mut users, one| {
+            if users.iter().all(|u| u.match_id != one.match_id) {
+                users.push(one);
+            }
+            users
+        })
+}
+
+/// The files outside the archive among `uses`, the ones to collect into it:
+/// each once, by its first use (`users_of` tells all its matches).
+pub fn outside<'a>(archive_folder: &Path, uses: &'a [VideoUse]) -> Vec<&'a VideoUse> {
+    files_where(archive_folder, uses, false)
+}
+
+/// The files of the archive among `uses`, the ones to copy out of it, as
+/// `outside`.
+pub fn inside<'a>(archive_folder: &Path, uses: &'a [VideoUse]) -> Vec<&'a VideoUse> {
+    files_where(archive_folder, uses, true)
+}
+
+fn files_where<'a>(archive_folder: &Path, uses: &'a [VideoUse], held: bool) -> Vec<&'a VideoUse> {
+    let mut seen = HashSet::new();
+    uses.iter()
+        .filter(|u| {
+            in_archive(archive_folder, &u.path) == held
+                && seen.insert(resolved_path(archive_folder, &u.path))
+        })
+        .collect()
+}
+
+/// The files of the videos of the matches `removed`, to tell about deleting
+/// them: each once, by its first use among them, with the matches using it
+/// that stay (`users_of`).
+pub fn of_matches<'a>(
+    archive_folder: &Path,
+    uses: &'a [VideoUse],
+    removed: &HashSet<Uuid>,
+) -> Vec<(&'a VideoUse, Vec<&'a VideoUse>)> {
+    let mut seen = HashSet::new();
+    uses.iter()
+        .filter(|u| {
+            removed.contains(&u.match_id) && seen.insert(resolved_path(archive_folder, &u.path))
+        })
+        .map(|first| {
+            let staying = users_of(archive_folder, uses, &first.path, None)
+                .into_iter()
+                .filter(|u| !removed.contains(&u.match_id))
+                .collect();
+            (first, staying)
+        })
+        .collect()
+}
+
+/// A file of the videos that is now somewhere else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repoint {
+    /// Every way the file is saved as.
+    pub from: Vec<String>,
+    pub to: String,
+    pub name: String,
+    /// Size of the file at `to`, when known: kept by the files that don't
+    /// know it yet.
+    pub size: Option<u64>,
+    /// What the file at `to` is, when the copy told it: kept by the files
+    /// there that don't know it yet.
+    pub content: Option<Content>,
+}
+
+/// A file of the videos whose SHA-256 is not known yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingIdentity {
+    /// as saved
+    pub path: String,
+    /// in bytes, when known
+    pub size: Option<u64>,
+}
+
 /// Where the profiles of the videos of the matches are kept.
 #[async_trait]
 pub trait VideoProfiles: Send + Sync {
     /// The profile of the match of team A `team_id`.
     async fn read(&self, team_id: &Uuid, match_id: &str) -> Result<StoredProfile, AppError>;
+
+    /// The files of the videos of all the matches, the oldest match first:
+    /// only of this archive, the others are never read.
+    async fn uses(&self) -> Result<Vec<VideoUse>, AppError>;
+
+    /// Every `Repoint` applied, in every match, all at once or none of
+    /// them: the files saved as one of its `from` are the one saved as
+    /// its `to` from now on; `name` kept by the ones without.
+    async fn repoint_all(&self, all: &[Repoint]) -> Result<(), AppError>;
+
+    /// The files without an identity yet (no SHA-256) of the matches not
+    /// removed, each path once, the oldest match first. The work of the job
+    /// that reads them is this query: nothing else is kept.
+    async fn pending_identities(&self) -> Result<Vec<PendingIdentity>, AppError>;
+
+    /// What the files saved as one of `paths` are, known from reading
+    /// them: kept by the ones that don't know it yet. A file of another
+    /// size, or with another digest, is another file: left as it is. How
+    /// many files learned something: none when all knew it already or are
+    /// other files.
+    async fn identify(&self, paths: &[String], content: &Content) -> Result<usize, AppError>;
 
     /// Saves the profile of the match of team A `team_id`.
     async fn write(
@@ -255,6 +398,16 @@ pub trait VideoProfiles: Send + Sync {
         match_id: &str,
         profile: &VideoProfile,
     ) -> Result<(), AppError>;
+}
+
+/// The extensions of a video, the raw one of a recording cut short too.
+const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "m4v", "mov", "mkv", "avi", "webm", "ts", "h264"];
+
+/// Whether the name is of a video.
+pub fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| VIDEO_EXTENSIONS.iter().any(|v| v.eq_ignore_ascii_case(e)))
 }
 
 /// When the file starts, from its name: the date and the time, as
@@ -388,16 +541,99 @@ pub fn anchor_on(event: EventRef, timestamp: DateTime<Utc>, offset_ms: i64) -> A
 
 /// The path to save: relative to the folder of the data when in it.
 pub fn stored_path(data_folder: &Path, file: &Path) -> String {
-    file.strip_prefix(data_folder)
+    under(data_folder, file)
+        .as_deref()
         .unwrap_or(file)
         .to_string_lossy()
         .into_owned()
 }
 
-/// The file of a saved path: in the folder of the data unless absolute.
+/// `file` from `folder` on, when under it: on Windows whatever the case of
+/// the letters, as its file systems (`C:\Users` is `c:\users`).
+pub fn under(folder: &Path, file: &Path) -> Option<PathBuf> {
+    under_folding(folder, file, cfg!(windows))
+}
+
+/// `under`, the case of the letters ignored when `fold`.
+pub(crate) fn under_folding(folder: &Path, file: &Path, fold: bool) -> Option<PathBuf> {
+    let same = |a: Component, b: Component| match fold {
+        true => {
+            a.as_os_str().to_string_lossy().to_lowercase()
+                == b.as_os_str().to_string_lossy().to_lowercase()
+        }
+        false => a == b,
+    };
+    let mut rest = file.components();
+    let held = folder
+        .components()
+        .all(|part| rest.next().is_some_and(|other| same(part, other)));
+    held.then(|| rest.collect())
+}
+
+/// The file of a saved path: in the folder of the data unless absolute, or
+/// a document of Android, kept as it is.
 pub fn resolved_path(data_folder: &Path, stored: &str) -> PathBuf {
     match Path::new(stored) {
-        p if p.is_absolute() => p.to_path_buf(),
+        p if p.is_absolute() || is_document(stored) => p.to_path_buf(),
         p => data_folder.join(p),
     }
+}
+
+/// Whether the saved path is a document of Android (`content://`), readable
+/// only through the system.
+pub fn is_document(stored: &str) -> bool {
+    stored.starts_with("content://")
+}
+
+/// The end of a path, or of a `content://` (its last part, decoded): a file
+/// of the disk keeps its name as it is (`%` and `:` included).
+pub fn file_name(path: &str) -> String {
+    let last = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match is_document(path) {
+        false => last.to_string(),
+        true => {
+            let decoded = percent_decoded(last);
+            // a document of Android: "primary:Movies/20261101 175252.mp4"
+            decoded
+                .rsplit(['/', ':'])
+                .next()
+                .unwrap_or(&decoded)
+                .to_string()
+        }
+    }
+}
+
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes.get(i), hex) {
+            (Some(b'%'), Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (Some(b), _) => {
+                out.push(*b);
+                i += 1;
+            }
+            (None, _) => break,
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether the file of the saved path is of the archive of `archive_folder`:
+/// under it, the folders of the other archives left out (the default one is
+/// the folder they are in).
+pub fn in_archive(archive_folder: &Path, stored: &str) -> bool {
+    !is_document(stored)
+        && under(archive_folder, &resolved_path(archive_folder, stored)).is_some_and(|rest| {
+            !rest.starts_with(layout::ARCHIVES)
+                && rest.components().all(|c| matches!(c, Component::Normal(_)))
+        })
 }

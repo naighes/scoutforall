@@ -381,7 +381,7 @@ private fun TeamLine(team: io.github.naighes.scout4all.core.TeamChoice, modifier
     }
 
 /** The content of the file and its name, when the app that has it says. */
-private suspend fun Context.read(uri: Uri): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {
+suspend fun Context.read(uri: Uri): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {
     val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
         ?: throw IOException(getString(R.string.file_not_read))
     val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -418,7 +418,7 @@ private suspend fun Context.report(onError: (String) -> Unit, action: suspend ()
 
 /** The share sheet, with the archive in a file of the cache that the
  * receiving app may read. */
-private suspend fun Context.share(archive: ExportedArchive) {
+suspend fun Context.share(archive: ExportedArchive) {
     val file = withContext(Dispatchers.IO) {
         File(cacheDir, EXPORTS).apply { mkdirs() }.resolve(archive.fileName).apply { writeBytes(archive.bytes) }
     }
@@ -433,7 +433,7 @@ private suspend fun Context.share(archive: ExportedArchive) {
     startActivity(Intent.createChooser(send, null))
 }
 
-private suspend fun Context.write(uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+suspend fun Context.write(uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
     contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
         ?: throw IOException(getString(R.string.archive_not_saved))
 }

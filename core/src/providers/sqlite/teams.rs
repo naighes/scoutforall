@@ -260,6 +260,12 @@ pub struct TeamRemoval {
 }
 
 impl SqliteTeamReader {
+    /// The matches `TeamWriter::remove` would remove with the team.
+    pub fn removed_matches(&self, team_id: &Uuid) -> Result<Vec<Uuid>, AppError> {
+        self.0
+            .read(|tx| match_ids_where(tx, *team_id, AGAINST_A_NAME))
+    }
+
     /// What `TeamWriter::remove` would do to the matches of the team.
     pub fn removal(&self, team_id: &Uuid) -> Result<TeamRemoval, AppError> {
         self.0.read(|tx| {

@@ -96,6 +96,7 @@ fun MatchScreen(
                             asking,
                             { asking = it },
                             delete = { it.deleteMatch(teamId, matchId) },
+                            videos = { it.videosOfRemovedMatch(matchId) },
                             onDeleted = onDeleted,
                         )
                         MoreMenu { close ->

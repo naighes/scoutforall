@@ -275,6 +275,7 @@ pub mod icons {
     pub const SHARE: &[u8] = include_bytes!("../assets/icons/share.svg");
     pub const SAVE: &[u8] = include_bytes!("../assets/icons/save.svg");
     pub const DELETE: &[u8] = include_bytes!("../assets/icons/delete.svg");
+    pub const FOLDER_OPEN: &[u8] = include_bytes!("../assets/icons/folder_open.svg");
     pub const WARNING: &[u8] = include_bytes!("../assets/icons/warning.svg");
     /// the levels of a notice, outlined
     pub const ERROR_OUTLINE: &[u8] = include_bytes!("../assets/icons/error_outline.svg");

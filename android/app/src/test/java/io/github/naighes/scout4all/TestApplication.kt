@@ -1,11 +1,14 @@
 package io.github.naighes.scout4all
 
+import android.os.ParcelFileDescriptor
+import androidx.core.content.FileProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.naighes.scout4all.core.Clock
 import io.github.naighes.scout4all.core.ProjectLinks
 import io.github.naighes.scout4all.core.Scout4All
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import org.robolectric.util.ReflectionHelpers
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -28,11 +31,27 @@ open class TestApplication : Scout4AllApplication() {
 
     var startedAgain = 0
 
+    /** the bytes a test says are left; those of the disk otherwise */
+    var free: Long? = null
+
+    override fun freeSpace(): Long = free ?: super.freeSpace()
+
+    /** the bytes a test says are left in the folder chosen: not told
+     * otherwise */
+    var freeInFolder: Long? = null
+
+    override fun freeSpaceOf(file: ParcelFileDescriptor): Long? = freeInFolder
+
     // whatever the core of the tests was built with
     override val links: ProjectLinks
         get() = ProjectLinks("https://example.org/scout", "https://example.org/privacy/", "help@example.org")
 
     override fun addExampleTeam(core: Scout4All) {}
+
+    /** the job of the identity runs only in the tests that ask for it */
+    var identifying = false
+
+    override val identifiesVideos: Boolean get() = identifying
 
     override fun startLog(dataDir: String) {}
 
@@ -44,6 +63,10 @@ open class TestApplication : Scout4AllApplication() {
     }
 
     override fun onCreate() {
+        // FileProvider keeps the folders of the first file shared, in a
+        // static: Robolectric keeps it across the tests, each with folders
+        // of its own
+        ReflectionHelpers.getStaticField<MutableMap<String, *>>(FileProvider::class.java, "sCache").clear()
         WorkManagerTestInitHelper.initializeTestWorkManager(this)
         super.onCreate()
     }

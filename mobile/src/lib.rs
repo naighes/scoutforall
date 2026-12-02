@@ -40,6 +40,7 @@ use scout4all_core::{
         archive::file_team_id,
         migrate::{Backup, migrate},
     },
+    local_archives::{self, LocalArchiveError},
     localization::{Labels, Language},
     logging::logger::{init_logger, log_error, log_info},
     match_form::{CompetitionInput, MatchForm, MatchFormError, RosterNumber},
@@ -113,7 +114,7 @@ use scout4all_core::{
     touch_edit::TouchEdit,
     training::totals::Scope as TrainingScope,
     trend::{Replay, Series, TrendPoint},
-    video::{EventRef, StoredProfile, VideoProfile, VideoProfiles, place},
+    video::{EventRef, Repoint, StoredProfile, VideoProfile, VideoProfiles, VideoUse, place},
 };
 use sender::{FIRST_RETRY, LAST_RETRY, UploadSender};
 use serde::{Deserialize, Serialize};
@@ -133,12 +134,18 @@ uniffi::setup_scaffolding!();
 
 mod analysis;
 pub mod clock;
+pub mod collect;
+pub mod copy_out;
+pub mod identity;
+pub mod relink;
 pub mod sender;
 pub use analysis::*;
 pub mod strip;
 pub mod training;
 pub mod venues;
 pub mod video;
+pub mod video_removal;
+pub mod whole_archive;
 
 // the types of the core the app sees as they are
 
@@ -493,6 +500,9 @@ pub enum MobileError {
     /// more than one face in the photo chosen for a player
     #[error("{reason}")]
     ManyFaces { count: u32, reason: String },
+    /// the name of an archive, which the app shows next to it
+    #[error("{reason}")]
+    InvalidArchiveName { reason: String },
     /// a field of the team form, which the app shows next to it
     #[error("{reason}")]
     InvalidTeam { field: TeamField, reason: String },
@@ -529,6 +539,15 @@ pub enum MobileError {
     /// user agrees to detach it
     #[error("{reason}")]
     ChildrenOutside { reason: String },
+    /// a copy of a video not started: the disk hasn't room for it
+    #[error("not enough space: {needed} bytes needed, {free} free")]
+    CopyNoSpace { needed: u64, free: u64 },
+    /// a copy of a video stopped
+    #[error("copy cancelled")]
+    CopyCancelled,
+    /// the copy of a video read back isn't the original
+    #[error("the copy differs from the original")]
+    CopyDiffers,
 }
 
 /// The language of the app, for the errors converted with `?` (see
@@ -3672,6 +3691,30 @@ impl Scout4All {
         }
     }
 
+    /// The folder of the archive open, the data folder for the default one:
+    /// what the paths of its videos are relative to.
+    pub fn archive_folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Whether the match of team A `team_id` is one of the archive open: a
+    /// recording left over may be of another.
+    pub fn has_match(&self, team_id: &str, match_id: &str) -> Result<bool, MobileError> {
+        let Ok(id) = Uuid::parse_str(team_id) else {
+            return Ok(false);
+        };
+        let of_the_archive = self.runtime.block_on(async {
+            match self.team_reader.exists(&id).await? {
+                false => Ok(false),
+                true => {
+                    let team = self.team_reader.read_single(&id).await?;
+                    self.match_reader.exists(&team, match_id).await
+                }
+            }
+        });
+        of_the_archive.map_err(|e| unreadable(&e, self.language.labels().unreadable_match))
+    }
+
     /// The match and the profile of its video (`video` in the core): only
     /// the desktop app plays it.
     pub fn video(
@@ -3778,6 +3821,24 @@ impl Scout4All {
         self.match_reader
             .origins_of_b(&team, match_id)
             .map_err(|e| unreadable(&e, self.language.labels().unreadable_match))
+    }
+
+    /// The files of the videos of the matches of the archive.
+    pub(crate) fn video_uses(&self) -> Result<Vec<VideoUse>, MobileError> {
+        self.runtime
+            .block_on(self.videos.uses())
+            .map_err(|e| MobileError::Failed {
+                reason: e.to_string(),
+            })
+    }
+
+    /// Every `Repoint` applied, all or none (`VideoProfiles::repoint_all`).
+    pub(crate) fn repoint_all(&self, all: &[Repoint]) -> Result<(), MobileError> {
+        self.runtime
+            .block_on(self.videos.repoint_all(all))
+            .map_err(|e| MobileError::Failed {
+                reason: e.to_string(),
+            })
     }
 
     /// Saves the profile of the video of the match.
@@ -3963,7 +4024,11 @@ pub struct Scout4All {
     training: SqliteTraining,
     set_writer: Arc<dyn SetWriter + Send + Sync>,
     videos: SqliteVideoProfiles,
-    /// the data folder, for the `config.json` of the user
+    /// the folder of the archive open: the data folder for the default one
+    folder: PathBuf,
+    /// the data folder, where all the archives are
+    data_dir: PathBuf,
+    /// of the data folder, for the `config.json` of the user
     store: Arc<dyn Store>,
     /// the archive open, none for the default one
     archive: Option<OpenArchive>,
@@ -3983,6 +4048,51 @@ pub struct Scout4All {
 }
 
 type UploadQueueManager = QueueManager<SqliteQueue, SqliteQueue>;
+
+/// An archive of the data, to list and choose.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LocalArchiveEntry {
+    /// none for the default one, which can't be renamed nor deleted
+    pub id: Option<String>,
+    pub name: String,
+    /// whether it's the one the app is working on
+    pub open: bool,
+}
+
+/// The videos in the folder of an archive, gone with it: those kept in
+/// other folders stay.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct LocalArchiveVideos {
+    pub count: u32,
+    pub bytes: u64,
+}
+
+/// The videos under `folder`, links not followed; none without it. What
+/// can't be read isn't counted.
+fn videos_under(folder: &Path) -> LocalArchiveVideos {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| match (entry.file_type(), entry.metadata()) {
+            (Ok(kind), _) if kind.is_dir() => videos_under(&entry.path()),
+            (Ok(kind), Ok(file))
+                if kind.is_file() && scout4all_core::video::is_video(&entry.path()) =>
+            {
+                LocalArchiveVideos {
+                    count: 1,
+                    bytes: file.len(),
+                }
+            }
+            (_, _) => LocalArchiveVideos::default(),
+        })
+        .fold(LocalArchiveVideos::default(), |all, one| {
+            LocalArchiveVideos {
+                count: all.count.saturating_add(one.count),
+                bytes: all.bytes.saturating_add(one.bytes),
+            }
+        })
+}
 
 /// An archive beside the default one, open.
 struct OpenArchive {
@@ -4088,6 +4198,11 @@ impl Scout4All {
             set_reader: SqliteSetReader::new(db.clone(), language.clone()),
             videos: SqliteVideoProfiles(db.clone()),
             db,
+            folder: archive.as_ref().map_or_else(
+                || data_dir.clone(),
+                |archive| data_dir.join(layout::archive_folder(&archive.id)),
+            ),
+            data_dir,
             store,
             archive,
             notice: Mutex::new(notice),
@@ -4174,6 +4289,68 @@ impl Scout4All {
     /// The id of the archive open, none for the default one.
     pub fn open_archive(&self) -> Option<String> {
         self.archive.as_ref().map(|archive| archive.id.to_string())
+    }
+
+    /// The default archive, then the others by name.
+    pub fn local_archives(&self) -> Result<Vec<LocalArchiveEntry>, MobileError> {
+        let labels = self.language.labels();
+        let open = self.archive.as_ref().map(|archive| archive.id);
+        let default = LocalArchiveEntry {
+            id: None,
+            name: labels.main_archive.to_string(),
+            open: open.is_none(),
+        };
+        let others = self
+            .runtime
+            .block_on(local_archives::list(&*self.store))?
+            .into_iter()
+            .map(|archive| LocalArchiveEntry {
+                id: Some(archive.id.to_string()),
+                name: archive
+                    .name
+                    .unwrap_or_else(|| labels.unnamed_archive.to_string()),
+                open: open == Some(archive.id),
+            });
+        Ok(std::iter::once(default).chain(others).collect())
+    }
+
+    /// A new empty archive, not yet chosen: its id.
+    pub fn create_local_archive(&self, name: String) -> Result<String, MobileError> {
+        self.runtime
+            .block_on(local_archives::create(&*self.store, &name))
+            .map(|archive| archive.id.to_string())
+            .map_err(|e| self.archive_failed(e))
+    }
+
+    pub fn rename_local_archive(
+        &self,
+        archive_id: String,
+        name: String,
+    ) -> Result<(), MobileError> {
+        let id = parse_id(&archive_id)?;
+        self.runtime
+            .block_on(local_archives::rename(&*self.store, id, &name))
+            .map_err(|e| self.archive_failed(e))
+    }
+
+    /// What of videos goes deleting the archive, to tell before.
+    pub fn local_archive_videos(
+        &self,
+        archive_id: String,
+    ) -> Result<LocalArchiveVideos, MobileError> {
+        let id = parse_id(&archive_id)?;
+        Ok(videos_under(
+            &self.data_dir.join(layout::archive_folder(&id)),
+        ))
+    }
+
+    /// Removes the archive and all it holds, for good: not the open one.
+    pub fn delete_local_archive(&self, archive_id: String) -> Result<(), MobileError> {
+        let id = parse_id(&archive_id)?;
+        let open = self.archive.as_ref().map(|archive| archive.id);
+        self.runtime
+            .block_on(local_archives::delete(&*self.store, id, open))
+            .map_err(|e| self.archive_failed(e))
     }
 
     /// Remembers the archive to open from now on, none for the default
@@ -5931,12 +6108,13 @@ impl Scout4All {
         }
     }
 
-    /// The terms of use: the statistics sent unless turned off, below them.
+    /// The terms of use: the statistics sent unless turned off, below them;
+    /// without a server for them, nothing about them.
     pub fn terms(&self) -> Terms {
         let labels = self.language.labels();
         Terms {
             title: labels.terms_of_use.to_string(),
-            paragraphs: build_config::terms(labels, CONTACTS),
+            paragraphs: build_config::terms(labels, CONTACTS, self.offers_statistics_upload()),
         }
     }
 
@@ -6376,6 +6554,16 @@ fn failed(e: impl std::fmt::Display) -> MobileError {
 }
 
 impl Scout4All {
+    fn archive_failed(&self, e: LocalArchiveError) -> MobileError {
+        let reason = e.message(self.language.labels());
+        match e {
+            LocalArchiveError::EmptyName | LocalArchiveError::NameTaken => {
+                MobileError::InvalidArchiveName { reason }
+            }
+            _ => MobileError::Failed { reason },
+        }
+    }
+
     /// The archive of `subject`, with the contacts if chosen
     /// (`archive_contacts`).
     fn export_archive(&self, subject: archives::Subject) -> Result<Vec<u8>, MobileError> {
@@ -6493,6 +6681,12 @@ impl Scout4All {
                 .block_on(store.write(UNREADABLE_CONFIG, &bytes))?;
         }
         Ok(())
+    }
+
+    /// The `config.json` of the folder of the archive open.
+    pub(crate) fn archive_settings(&self) -> Result<Map<String, Value>, MobileError> {
+        let store = self.archive.as_ref().map_or(&self.store, |a| &a.store);
+        self.read_map(&**store)
     }
 
     /// The settings, the defaults when missing: those of the user, with
@@ -7004,9 +7198,7 @@ fn count(team: &TeamEntry) -> u32 {
 #[allow(clippy::unwrap_used, clippy::unreachable)]
 pub(crate) mod tests {
     use super::*;
-    use scout4all_core::{
-        local_archives, localization::labels, match_form::MatchInput, settings::TERMS_VERSION,
-    };
+    use scout4all_core::{localization::labels, match_form::MatchInput, settings::TERMS_VERSION};
 
     /// A 1×1 PNG.
     pub(crate) const PNG: &[u8] = &[
@@ -7386,6 +7578,79 @@ pub(crate) mod tests {
         dir.path().join(layout::archive_folder(&id)).join(CONFIG)
     }
 
+    fn names(app: &Scout4All) -> Vec<(String, bool)> {
+        app.local_archives()
+            .unwrap()
+            .into_iter()
+            .map(|archive| (archive.name, archive.open))
+            .collect()
+    }
+
+    #[test]
+    fn the_archives_are_listed_created_renamed_and_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let default = app(&dir, "it");
+        assert_eq!(names(&default), [("Archivio principale".to_string(), true)]);
+
+        let id = default.create_local_archive("Under 18".into()).unwrap();
+        default
+            .rename_local_archive(id.clone(), "Under 16".into())
+            .unwrap();
+
+        assert_eq!(
+            names(&default),
+            [
+                ("Archivio principale".to_string(), true),
+                ("Under 16".to_string(), false)
+            ]
+        );
+        default.choose_archive(Some(id.clone())).unwrap();
+        let archive = app(&dir, "it");
+        assert_eq!(
+            names(&archive),
+            [
+                ("Archivio principale".to_string(), false),
+                ("Under 16".to_string(), true)
+            ]
+        );
+        default.delete_local_archive(id).unwrap();
+        assert_eq!(names(&default).len(), 1);
+    }
+
+    #[test]
+    fn what_is_refused_about_the_archives_is_told_in_the_language() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, id) = app_in_archive(&dir);
+        let invalid_name = |result: Result<String, MobileError>| match result {
+            Err(MobileError::InvalidArchiveName { reason }) => reason,
+            other => panic!("{other:?}"),
+        };
+
+        assert_eq!(
+            invalid_name(archive.create_local_archive("  ".into())),
+            "il nome è obbligatorio"
+        );
+        assert_eq!(
+            invalid_name(archive.create_local_archive("under 16".into())),
+            "un altro archivio ha questo nome"
+        );
+        assert_eq!(
+            archive
+                .delete_local_archive(id.to_string())
+                .unwrap_err()
+                .to_string(),
+            "l'archivio aperto non si può eliminare"
+        );
+        archive.set_language("en".into());
+        assert_eq!(
+            archive
+                .rename_local_archive(Uuid::new_v4().to_string(), "Other".into())
+                .unwrap_err()
+                .to_string(),
+            "this archive no longer exists"
+        );
+    }
+
     #[test]
     fn the_last_archive_chosen_opens_with_its_own_teams() {
         let dir = tempfile::tempdir().unwrap();
@@ -7394,12 +7659,17 @@ pub(crate) mod tests {
         let (archive, id) = app_in_archive(&dir);
 
         assert_eq!(archive.open_archive(), Some(id.to_string()));
+        assert_eq!(
+            archive.archive_folder(),
+            dir.path().join(layout::archive_folder(&id))
+        );
         // empty, no example team of its own
         assert!(!archive.add_example_team_if_new().unwrap());
         assert!(archive.teams().unwrap().is_empty());
         archive.choose_archive(None).unwrap();
         let default = app(&dir, "it");
         assert_eq!(default.open_archive(), None);
+        assert_eq!(default.archive_folder(), dir.path());
         assert_eq!(default.teams().unwrap().len(), 1);
         assert!(config(&dir).get("last_archive").is_none());
     }
@@ -7451,6 +7721,25 @@ pub(crate) mod tests {
         let aside = archive_config(&dir, id).with_file_name(UNREADABLE_CONFIG);
         assert_eq!(std::fs::read_to_string(aside).unwrap(), "{ not json");
         assert!(archive.terms_seen());
+    }
+
+    #[test]
+    fn the_videos_of_an_archive_counted_from_any_open_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, id) = app_in_archive(&dir);
+        let videos = dir.path().join(layout::archive_folder(&id)).join(".videos");
+        std::fs::create_dir_all(&videos).unwrap();
+        std::fs::write(videos.join("a.MP4"), [0; 10]).unwrap();
+        std::fs::write(videos.join("b.h264"), [0; 5]).unwrap();
+        std::fs::write(videos.join("b.idx"), [0; 99]).unwrap();
+        let both = LocalArchiveVideos {
+            count: 2,
+            bytes: 15,
+        };
+
+        for open in [archive, app(&dir, "it")] {
+            assert_eq!(open.local_archive_videos(id.to_string()).unwrap(), both);
+        }
     }
 
     #[test]
@@ -7619,12 +7908,24 @@ pub(crate) mod tests {
         let it = labels(LanguageEnum::It);
         assert_eq!(
             terms.paragraphs,
-            scout4all_core::build_config::terms(it, scout4all_core::build_config::CONTACTS)
+            scout4all_core::build_config::terms(it, scout4all_core::build_config::CONTACTS, true)
         );
         app.set_language("pl".into());
         assert_eq!(app.terms().title, "warunki korzystania");
         app.set_language("xx".into());
         assert_eq!(app.terms().title, "terms of use");
+    }
+
+    #[test]
+    fn without_a_server_the_terms_tell_nothing_about_the_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap().to_string();
+        let app = Scout4All::for_tests_without_server(path, "it".into()).unwrap();
+        let it = labels(LanguageEnum::It);
+        assert_eq!(
+            app.terms().paragraphs,
+            scout4all_core::build_config::terms(it, scout4all_core::build_config::CONTACTS, false)
+        );
     }
 
     #[test]

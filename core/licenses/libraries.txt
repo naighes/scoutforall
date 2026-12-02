@@ -562,9 +562,9 @@
     Copyright (c) 2015
 - itoa 1.0.19
     David Tolnay
-- jiff 0.2.42
+- jiff 0.2.42, 1.0.3
     Copyright (c) 2015 Andrew Gallant
-- jiff-core 0.1.4
+- jiff-core 0.1.4, 1.0.2
     Copyright (c) 2015 Andrew Gallant
 - jiff-tzdb 0.1.9
     Copyright (c) 2015 Andrew Gallant
@@ -1153,6 +1153,8 @@
 - transpose 0.2.3
     Copyright 2022 The transpose developers
     Copyright (c) 2022 The transpose Developers
+- trash 5.4.0
+    Copyright 2019 Artúr Barnabás Kovács
 - try-lock 0.2.5
     Copyright (c) 2018-2023 Sean McArthur
     Copyright (c) 2016 Alex Crichton

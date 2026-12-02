@@ -127,15 +127,15 @@ fun TeamScreen(
     var tab by rememberSaveable { mutableIntStateOf(PLAYERS_TAB) }
     val appointments by rememberAppointments(id, matches)
     val loaded = state is TeamState.Loaded
-    unreadable?.let { folder ->
-        Deletion(
-            stringResource(R.string.delete_match_text, folder),
-            asking = true,
-            onAsking = { if (!it) unreadable = null },
-            delete = { it.deleteMatch(id, folder) },
-            onDeleted = { deletedMatches++ },
-        )
-    }
+    val folder = unreadable.orEmpty()
+    Deletion(
+        stringResource(R.string.delete_match_text, folder),
+        asking = unreadable != null,
+        onAsking = { if (!it) unreadable = null },
+        delete = { it.deleteMatch(id, folder) },
+        onDeleted = { deletedMatches++ },
+        videos = { it.videosOfRemovedMatch(folder) },
+    )
     Scaffold(
         topBar = {
             TopAppBar(
@@ -472,6 +472,7 @@ private fun rememberTeamDeletion(id: String, name: String, onDeleted: () -> Unit
         onAsking = { if (!it) counts = null },
         delete = { it.deleteTeam(id) },
         onDeleted = onDeleted,
+        videos = { it.videosOfRemovedTeam(id) },
     )
     FailureDialog(error) { error = null }
     return {

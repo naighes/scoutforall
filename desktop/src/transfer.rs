@@ -12,7 +12,7 @@ use {
     },
     iced::{
         Alignment, Element, Length,
-        widget::{Column, column, container, row, text},
+        widget::{Column, column, container, text},
     },
     scout4all_keys::{BACK_KEY, KeyCombination, key},
     scout4all_mobile::{ArchivePreview, MobileError, Scout4All},
@@ -143,30 +143,20 @@ impl Sharing {
             text(self.name.clone()).size(SIZE_SMALL).color(c.muted),
         ]
         .spacing(4);
-        let tick = |ticked: bool, label: &'static str, message: ShareMessage| {
-            let mark = match ticked {
-                true => "■",
-                false => "□",
-            };
-            ui::list_row(
-                row![text(mark).size(SIZE_BODY).color(c.accent), ui::body(label),]
-                    .spacing(10)
-                    .align_y(Alignment::Center),
-                false,
-                Some(message),
-                c,
-            )
-        };
         let matches = self
             .matches()
-            .map(|ticked| tick(ticked, s.include_matches, ShareMessage::Matches));
+            .map(|ticked| ui::tick(ticked, s.include_matches, ShareMessage::Matches, c));
         // what the matches bring, told once they're in
         let note = (self.matches() == Some(true))
             .then(|| text(s.include_matches_note).size(SIZE_SMALL).color(c.muted));
-        let contacts = self
-            .archive
-            .as_ref()
-            .map(|choice| tick(choice.contacts, s.include_contacts, ShareMessage::Contacts));
+        let contacts = self.archive.as_ref().map(|choice| {
+            ui::tick(
+                choice.contacts,
+                s.include_contacts,
+                ShareMessage::Contacts,
+                c,
+            )
+        });
         let cancel = Some((theme::icons::CLOSE, s.cancel, ShareMessage::Cancel));
         let buttons = match share::NATIVE {
             true => ui::answers_with(
@@ -260,14 +250,21 @@ pub async fn save_to(name: String) -> Option<PathBuf> {
 /// The file to import: an archive or a DataVolley file, from the home as
 /// from a team.
 pub async fn pick(filter: &'static str) -> Option<Picked> {
-    let file = rfd::AsyncFileDialog::new()
-        .add_filter(filter, &["zip", "dvw", "DVW"])
-        .pick_file()
-        .await?;
+    read(rfd::AsyncFileDialog::new().add_filter(filter, &["zip", "dvw", "DVW"])).await
+}
+
+/// The file chosen with `dialog`, read.
+async fn read(dialog: rfd::AsyncFileDialog) -> Option<Picked> {
+    let file = dialog.pick_file().await?;
     Some(Picked {
         name: file.file_name(),
         bytes: Arc::new(file.read().await),
     })
+}
+
+/// The file of a whole archive to import: a zip only.
+pub async fn pick_archive(filter: &'static str) -> Option<Picked> {
+    read(rfd::AsyncFileDialog::new().add_filter(filter, &["zip"])).await
 }
 
 #[derive(Debug, Clone)]
@@ -557,7 +554,10 @@ impl Importing {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use {
+        super::*,
+        scout4all_core::{localization::labels, shapes::enums::LanguageEnum},
+    };
 
     /// The file to share: Enter shares it, `s` saves it, Esc leaves it;
     /// the other keys do nothing.
@@ -602,6 +602,28 @@ mod tests {
             ..archive
         };
         assert!(matches!(team.key(key!(m)), Some(ShareMessage::Matches)));
+    }
+
+    /// The file of a whole archive chosen where teams and matches are
+    /// imported: refused, saying where to import it.
+    #[test]
+    fn a_whole_archive_sent_to_the_page_of_the_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        let core =
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "it".into()).unwrap();
+        let picked = Picked {
+            name: "archive.zip".into(),
+            bytes: Arc::new(core.export_local_archive().unwrap().bytes),
+        };
+
+        let refused = Importing::new(&core, picked, None)
+            .err()
+            .map(|e| e.to_string());
+
+        assert_eq!(
+            refused.as_deref(),
+            Some(labels(LanguageEnum::It).whole_archive_file)
+        );
     }
 
     /// Saved where chosen: the bytes made, or a copy of the file.

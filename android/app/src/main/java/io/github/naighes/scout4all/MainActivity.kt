@@ -54,6 +54,16 @@ class MainActivity : ComponentActivity() {
     // an archive another app opened with this one, until it's shown
     private val opened = MutableStateFlow<Uri?>(null)
 
+    override fun onStart() {
+        super.onStart()
+        (application as Scout4AllApplication).identifyVideos()
+    }
+
+    override fun onStop() {
+        (application as Scout4AllApplication).stopIdentifying()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -130,7 +140,7 @@ private fun Intent.archive(): Uri? = when (action) {
  * team → its form, a player or a match → its form, the start of a set, its
  * scouting, its events or the statistics, and the forms of a new team,
  * player or match (which goes on with its first set); teams → settings →
- * terms, about. A match and a set started in the tutorial are its
+ * archives, terms, about. A match and a set started in the tutorial are its
  * examples. */
 @Composable
 private fun Navigation(
@@ -240,7 +250,11 @@ private fun Navigation(
                 onTerms = { nav.navigate("settings/terms") },
                 onAbout = { nav.navigate("settings/about") },
                 onTutorial = { tutorials.startAgain { nav.popBackStack("teams", inclusive = false) } },
+                onArchives = { nav.navigate("settings/archives") },
             )
+        }
+        composable("settings/archives") { entry ->
+            LocalArchivesScreen(onBack = { nav.back(entry) })
         }
         composable("settings/terms") { entry ->
             TermsScreen(onAccept = null, onBack = { nav.back(entry) })

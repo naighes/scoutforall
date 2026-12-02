@@ -3,7 +3,7 @@
 //! property: an admitted touch valid in the stream of its side never
 //! breaks the other's, and the two sides always agree on the score.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::constants::DEFAULT_MAX_SUBSTITUTIONS;
     use crate::domain::Side;
     use crate::rally::{Incoherence, admits, replay};
@@ -49,11 +49,11 @@ mod tests {
 
     /// Six on court in rotation 0, the libero, the second libero, three
     /// on the bench.
-    struct Team {
-        positions: [Uuid; 6],
-        libero: Uuid,
-        fallback_libero: Uuid,
-        bench: [Uuid; 3],
+    pub(crate) struct Team {
+        pub(crate) positions: [Uuid; 6],
+        pub(crate) libero: Uuid,
+        pub(crate) fallback_libero: Uuid,
+        pub(crate) bench: [Uuid; 3],
     }
 
     impl Team {
@@ -66,7 +66,7 @@ mod tests {
             }
         }
 
-        fn everyone(&self) -> Vec<Uuid> {
+        pub(crate) fn everyone(&self) -> Vec<Uuid> {
             self.positions
                 .iter()
                 .chain([self.libero, self.fallback_libero].iter())
@@ -89,10 +89,10 @@ mod tests {
         }
     }
 
-    struct Match {
-        a: Team,
-        b: Team,
-        a_serves: bool,
+    pub(crate) struct Match {
+        pub(crate) a: Team,
+        pub(crate) b: Team,
+        pub(crate) a_serves: bool,
     }
 
     impl Match {
@@ -221,8 +221,9 @@ mod tests {
     }
 
     /// A whole set (or 400 touches), every touch checked on both sides,
-    /// the score of both sides after every touch; the touches.
-    fn play_set(seed: u64) -> Vec<(Side, EventEntry)> {
+    /// the score of both sides after every touch; the teams and the
+    /// touches.
+    pub(crate) fn play_set(seed: u64) -> (Match, Vec<(Side, EventEntry)>) {
         let mut rng = Rng::new(seed);
         let game = Match {
             a: Team::new(),
@@ -245,7 +246,7 @@ mod tests {
                 codes(&touches)
             );
             if a.get_set_winner(1).is_some() || touches.len() >= 400 {
-                return touches;
+                return (game, touches);
             }
             // either side tries, the rule of the touches decides
             let side = match rng.one_in(2) {
@@ -280,12 +281,12 @@ mod tests {
                 Err(e) => panic!("seed {seed}: {e:?}, touch {source}: {}", codes(&next)),
             }
         }
-        touches
+        (game, touches)
     }
 
     #[test]
     fn random_sets_replay_on_both_sides() {
-        let sets: Vec<Vec<(Side, EventEntry)>> = (0..200).map(play_set).collect();
+        let sets: Vec<Vec<(Side, EventEntry)>> = (0..200).map(|seed| play_set(seed).1).collect();
         // the sets get played to their end, with every kind of touch, of
         // both sides
         let unfinished = sets.iter().filter(|touches| touches.len() >= 400).count();

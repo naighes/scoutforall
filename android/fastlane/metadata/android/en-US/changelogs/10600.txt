@@ -1,0 +1,4 @@
+- Archives: keep separate sets of teams and matches (e.g. one per season or club), each with its own videos. Export a whole archive and import it on another device.
+- Videos in the archive: “Copy into the archive”, “Collect the videos”, “Find the videos” when moved, “Copy the videos to a folder”.
+- The app now remembers the size and fingerprint of each video, reading them in the background.
+- After updating, older versions can't open your data or files shared from this one.

@@ -10,6 +10,7 @@ use {
         strings::Strings,
         theme::{self, Colors, SIZE_BODY, SIZE_SMALL},
         ui,
+        video_removal::{self, Removal},
     },
     iced::{
         Alignment, Element, Length,
@@ -44,6 +45,8 @@ pub enum Message {
     Confirm,
     /// the deletion given up
     Cancel,
+    /// the videos deleted too, or not
+    ToggleVideos,
 }
 
 pub enum Outcome {
@@ -81,7 +84,11 @@ pub struct MatchScreen {
     venue: Option<VenueRecord>,
     editor: Option<Box<Editor>>,
     /// the deletion of the match, waiting for the answer
-    asking: bool,
+    /// the deletion asked, with the videos of the match
+    asking: Option<Removal>,
+    /// the videos of the match deleted that couldn't go: the app tells it,
+    /// the screen being left
+    pub not_deleted: Option<String>,
     error: Option<String>,
 }
 
@@ -111,7 +118,8 @@ impl MatchScreen {
             details,
             venue,
             editor: None,
-            asking: false,
+            asking: None,
+            not_deleted: None,
             error: None,
         })
     }
@@ -221,14 +229,36 @@ impl MatchScreen {
         }
     }
 
-    /// The match deleted, or the error told.
-    fn delete(&mut self) -> Outcome {
-        self.asking = false;
+    /// The deletion asked, with the videos of the match: known only
+    /// before it goes.
+    fn ask_deletion(&mut self) {
+        match self.core.videos_of_removed_match(self.match_id.clone()) {
+            Ok(videos) => self.asking = Some(Removal::of(videos)),
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    fn toggle_videos(&mut self) {
+        if let Some(videos) = &mut self.asking {
+            videos.toggle();
+        }
+    }
+
+    /// The match deleted, or the error told; the videos after, when asked
+    /// and warned a second time.
+    fn delete(&mut self, s: &Strings) -> Outcome {
+        let Some(doomed) = self.asking.as_mut().and_then(Removal::confirm) else {
+            return Outcome::Stay;
+        };
+        self.asking = None;
         match self
             .core
             .delete_match(self.team_id.clone(), self.match_id.clone())
         {
-            Ok(()) => Outcome::Deleted,
+            Ok(()) => {
+                self.not_deleted = video_removal::not_deleted(&video_removal::delete(doomed), s);
+                Outcome::Deleted
+            }
             Err(e) => {
                 self.error = Some(e.to_string());
                 Outcome::Stay
@@ -239,16 +269,20 @@ impl MatchScreen {
     pub fn update(&mut self, s: &Strings, message: Message) -> Outcome {
         let seen_by_b = self.scouted_by().is_some();
         match (message, &mut self.editor) {
-            (Message::Confirm, None) if self.asking && !seen_by_b => self.delete(),
+            (Message::Confirm, None) if self.asking.is_some() && !seen_by_b => self.delete(s),
+            (Message::ToggleVideos, None) => {
+                self.toggle_videos();
+                Outcome::Stay
+            }
             (Message::Cancel, None) => {
-                self.asking = false;
+                self.asking = None;
                 Outcome::Stay
             }
             (Message::Delete, None) if !seen_by_b => {
-                self.asking = true;
+                self.ask_deletion();
                 Outcome::Stay
             }
-            (_, None) if self.asking => Outcome::Stay,
+            (_, None) if self.asking.is_some() => Outcome::Stay,
             (Message::Form(m), Some(editor)) => {
                 let edited = editor.update(&self.core, s, m);
                 self.edited(edited)
@@ -283,14 +317,18 @@ impl MatchScreen {
                 let edited = editor.key(&self.core, s, ck);
                 self.edited(edited)
             }
-            (None, k) if self.asking && k == key!(enter) => self.delete(),
-            (None, _) if self.asking => {
+            (None, k) if self.asking.is_some() && k == key!(enter) => self.delete(s),
+            (None, k) if k == key!(v) && self.asking.as_ref().is_some_and(Removal::choosing) => {
+                self.toggle_videos();
+                Outcome::Stay
+            }
+            (None, _) if self.asking.is_some() => {
                 // Esc gives up, any other key too: nothing is deleted by chance
-                self.asking = false;
+                self.asking = None;
                 Outcome::Stay
             }
             (None, k) if !seen_by_b && (k == key!(backspace) || k == key!(delete)) => {
-                self.asking = true;
+                self.ask_deletion();
                 Outcome::Stay
             }
             (None, k) if k == BACK_KEY => Outcome::Back,
@@ -331,10 +369,7 @@ impl MatchScreen {
     pub fn hints(&self, s: &Strings) -> Vec<(String, String)> {
         match (&self.editor, self.scouted_by()) {
             (Some(editor), _) => editor.hints(s),
-            (None, _) if self.asking => vec![
-                ("Enter".to_string(), s.delete.to_string()),
-                ("Esc".to_string(), s.cancel.to_string()),
-            ],
+            (None, _) if let Some(videos) = &self.asking => video_removal::hints(videos, s),
             (None, Some(a)) => [(
                 "Enter".to_string(),
                 ui::fill(s.open_as_team, std::slice::from_ref(&a.team_name)),
@@ -375,9 +410,9 @@ impl MatchScreen {
         if let Some(editor) = &self.editor {
             return editor.view(s, c, Message::Form);
         }
-        if self.asking {
-            return ui::confirm_deletion(
-                s,
+        if let Some(videos) = &self.asking {
+            return video_removal::question(
+                videos,
                 &ui::fill(
                     s.delete_match_text,
                     &[format!(
@@ -386,8 +421,10 @@ impl MatchScreen {
                         s.day(&self.details.date)
                     )],
                 ),
+                Message::ToggleVideos,
                 Message::Confirm,
                 Message::Cancel,
+                s,
                 c,
             );
         }

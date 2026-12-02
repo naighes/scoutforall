@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
 import android.telephony.TelephonyManager
 import io.github.naighes.scout4all.core.Clock
 import io.github.naighes.scout4all.core.InternalException
@@ -56,6 +59,17 @@ open class Scout4AllApplication : Application() {
     /** The notice of the start read: not shown again. */
     fun forgetStartupNotice() {
         mutableStartupNotice.value = null
+    }
+
+    /** The bytes left where the archives are. */
+    open fun freeSpace(): Long = filesDir.usableSpace
+
+    /** The bytes left on the disk of an open file, as in a folder chosen by
+     * the user; none when it isn't on one (a pipe, a virtual file). */
+    open fun freeSpaceOf(file: ParcelFileDescriptor): Long? = try {
+        Os.fstatvfs(file.fileDescriptor).takeIf { it.f_blocks > 0 }?.let { it.f_bavail * it.f_frsize }
+    } catch (_: ErrnoException) {
+        null
     }
 
     /** The core on the data of `dataDir`, with the server the app was built
@@ -133,6 +147,40 @@ open class Scout4AllApplication : Application() {
     /** Calls the core off the main thread: it blocks. */
     suspend fun <T> core(call: (Scout4All) -> T): T = onCore { call(core) }
 
+    /** Calls the core on `dispatcher`, whatever `coreDispatcher` is: for a
+     * call that reads a file for long (the job of the identity, on its own
+     * thread), which mustn't hold the thread the tests run the core on. */
+    internal suspend fun <T> coreOn(dispatcher: CoroutineDispatcher, call: (Scout4All) -> T): T = withContext(dispatcher) {
+        try {
+            call(core)
+        } catch (e: InternalException) {
+            mutablePanic.value = e.message.orEmpty()
+            throw CorePanic(e)
+        }
+    }
+
+    /** Whether the files of the videos are read in the background: not in
+     * the tests that don't look at it. */
+    protected open val identifiesVideos: Boolean get() = true
+
+    /** The job that saves the identity of the files of the videos. */
+    internal val identities by lazy { IdentityJob(this) }
+
+    /** The app is on screen: the job looks for the files to read. */
+    fun identifyVideos() {
+        if (identifiesVideos) identities.start()
+    }
+
+    /** Something that adds files to the videos happened: the job looks again. */
+    fun videosChanged() {
+        if (identifiesVideos) identities.kick()
+    }
+
+    /** The app left the screen: the job stops reading. */
+    fun stopIdentifying() {
+        if (identifiesVideos) identities.stop()
+    }
+
     private val mutablePanic = MutableStateFlow<String?>(null)
     /** What a panic of the core said: its state may be broken, the app
      * starts again. */
@@ -169,6 +217,7 @@ class CorePanic(cause: InternalException) : CancellationException(cause.message)
 val MobileException.reason: String
     get() = when (this) {
         is MobileException.Failed -> reason
+        is MobileException.InvalidArchiveName -> reason
         is MobileException.InvalidTeam -> reason
         is MobileException.InvalidPlayer -> reason
         is MobileException.InvalidMatch -> reason
@@ -180,4 +229,6 @@ val MobileException.reason: String
         is MobileException.ChildrenOutside -> reason
         is MobileException.NoFace -> reason
         is MobileException.ManyFaces -> reason
+        // told by the copy of a video in the words of its own (`copyIntoArchive`)
+        is MobileException.CopyNoSpace, is MobileException.CopyCancelled, is MobileException.CopyDiffers -> message.orEmpty()
     }.replaceFirstChar { it.titlecase(Locale.getDefault()) }
