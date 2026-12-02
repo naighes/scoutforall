@@ -96,6 +96,9 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
         stopped = true
     }
 
+    /** Whether it waits for the disk (the tests look). */
+    fun waits(): Boolean = paused
+
     /** Whether no pass is running (the tests wait for it). */
     fun idle(): Boolean = running?.isActive != true
 

@@ -52,7 +52,8 @@ impl IdentityJob {
         Self::start_as(core, false)
     }
 
-    fn start_as(core: Arc<Scout4All>, paused: bool) -> Self {
+    /// As `start`, waiting from the start when `paused` (for the tests).
+    pub(crate) fn start_as(core: Arc<Scout4All>, paused: bool) -> Self {
         let flags = Arc::new(Flags {
             paused: AtomicBool::new(paused),
             ..Flags::default()
@@ -86,6 +87,12 @@ impl IdentityJob {
     /// file in the middle of a read kept open.
     pub fn pause(&self, paused: bool) {
         self.flags.paused.store(paused, Ordering::Relaxed);
+    }
+
+    /// Whether it waits (for the tests).
+    #[cfg(test)]
+    pub(crate) fn paused(&self) -> bool {
+        self.flags.paused.load(Ordering::Relaxed)
     }
 }
 

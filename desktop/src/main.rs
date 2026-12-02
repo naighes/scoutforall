@@ -2835,6 +2835,59 @@ mod tests {
         assert_eq!(app.core.open_archive(), None);
     }
 
+    /// The job of the identities waits while the disk is needed (here a
+    /// recording) and, once it's free, goes on and reads what's left.
+    #[test]
+    fn the_identities_wait_while_the_disk_is_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, team, m) = video::screen_tests::imported(&dir);
+        let files = tempfile::tempdir().unwrap();
+        let path = files.path().join("a.mp4");
+        std::fs::write(&path, b"abc").unwrap();
+        core.clone()
+            .video_review(team, m, scout4all_mobile::MatchSide::A, None)
+            .unwrap()
+            .add_files(
+                vec![scout4all_mobile::video::NewVideoFile {
+                    path: path.to_string_lossy().into_owned(),
+                    name: "a.mp4".into(),
+                    size: None,
+                    sha256: None,
+                }],
+                0,
+            )
+            .unwrap();
+        let mut app = App::on(
+            core.clone(),
+            dir.path().to_path_buf(),
+            LanguageEnum::It,
+            ScoutingKeys::default().normalized(),
+            None,
+        );
+        app.identities = Some(identity_job::IdentityJob::start_as(core.clone(), true));
+        let paused = |app: &App| app.identities.as_ref().is_some_and(|j| j.paused());
+
+        app.recorder = Some(live::capture::Capture::idle());
+        app.sync_identities();
+        assert!(paused(&app));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(
+            core.pending_identities().unwrap().len(),
+            1,
+            "read while recording"
+        );
+
+        app.recorder = None;
+        app.sync_identities();
+        assert!(!paused(&app));
+        // 20 seconds at most, counted in waits
+        let read = (0..1000).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            core.pending_identities().unwrap().is_empty()
+        });
+        assert!(read, "not read once the disk was free");
+    }
+
     #[test]
     fn no_other_archive_while_recording() {
         let dir = tempfile::tempdir().unwrap();

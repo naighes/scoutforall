@@ -143,6 +143,20 @@ class IdentityJobTest {
         app.stopIdentifying()
     }
 
+    /** The video screen makes the job wait while its video plays, and lets
+     * it go when it stops. */
+    @Test
+    fun theJobWaitsWhileAVideoPlays() {
+        val (team, match) = aMatch(NewVideoFile(document, "d.mp4"))
+        val model = VideoModel(app, VideoRequest.Match(team, match))
+        assertTrue(!app.identities.waits())
+        model.playingChanged(true)
+        assertTrue(app.identities.waits())
+        model.playingChanged(false)
+        assertTrue(!app.identities.waits())
+        model.player.release()
+    }
+
     /** Stopped (the app left the screen): nothing is read, nothing saved. */
     @Test
     fun nothingIsReadOnceStopped() {

@@ -666,6 +666,89 @@ mod tests {
 
     /// What a copy read of the file is kept by the files that don't know
     /// it; a file of another size or digest is another file, left as it is.
+    /// The work of the job of the identities: the paths without a SHA-256
+    /// of the matches not removed, each once (with a size one row knows),
+    /// the oldest match first, then by path.
+    #[tokio::test]
+    async fn the_files_to_identify() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        let older = p
+            .match_writer
+            .create(
+                &team,
+                crate::match_form::MatchInput::against(
+                    "Arezzo Volley",
+                    (start() - Duration::days(7)).fixed_offset(),
+                    true,
+                    DEFAULT_MAX_SUBSTITUTIONS,
+                    "",
+                    vec![],
+                ),
+            )
+            .await
+            .unwrap();
+        let file = |path: &str, size: Option<u64>, sha256: Option<&str>| VideoFile {
+            path: path.into(),
+            size,
+            sha256: sha256.map(String::from),
+            ..Default::default()
+        };
+        let profile = |files| VideoProfile {
+            files,
+            ..Default::default()
+        };
+        p.videos
+            .write(
+                &team.id,
+                &m.id,
+                &profile(vec![
+                    file("c.mp4", Some(3), None),
+                    file("a.mp4", None, None),
+                    file("b.mp4", Some(7), Some(DIGEST)),
+                ]),
+            )
+            .await
+            .unwrap();
+        p.videos
+            .write(
+                &team.id,
+                &older.id,
+                &profile(vec![
+                    file("z.mp4", None, None),
+                    file("a.mp4", Some(4), None),
+                ]),
+            )
+            .await
+            .unwrap();
+        let pending = || async {
+            p.videos
+                .pending_identities()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|f| (f.path, f.size))
+                .collect::<Vec<_>>()
+        };
+        let at = |path: &str, size: Option<u64>| (path.to_string(), size);
+        assert_eq!(
+            pending().await,
+            [
+                at("a.mp4", Some(4)),
+                at("z.mp4", None),
+                at("c.mp4", Some(3))
+            ]
+        );
+
+        // a removed match is not read for, nor is what it knew
+        p.match_writer
+            .remove(&team.id, &older.id.to_string())
+            .await
+            .unwrap();
+        assert_eq!(pending().await, [at("a.mp4", None), at("c.mp4", Some(3))]);
+    }
+
     #[tokio::test]
     async fn the_identity_found_is_kept_only_by_the_same_file() {
         let db = database();

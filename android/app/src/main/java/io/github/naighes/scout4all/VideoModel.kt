@@ -185,11 +185,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
 
     init {
         player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying
-                // the disk is for the video while it plays
-                app.identities.playing(isPlaying)
-            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) = playingChanged(isPlaying)
         })
         viewModelScope.launch {
             margins = app.core { it.clipMargins() }
@@ -202,6 +198,13 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                 delay(100)
             }
         }
+    }
+
+    /** The player started or stopped: the disk is for the video while it
+     * plays, the job of the identities waits. */
+    internal fun playingChanged(isPlaying: Boolean) {
+        playing = isPlaying
+        app.identities.playing(isPlaying)
     }
 
     override fun onCleared() {
