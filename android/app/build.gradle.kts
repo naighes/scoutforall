@@ -284,6 +284,11 @@ tasks.withType<Test>().configureEach {
     systemProperty("shots", providers.gradleProperty("shots").getOrElse(""))
     // Robolectric reaches into the file descriptors of the JDK
     jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--enable-native-access=ALL-UNNAMED")
+    // a failure tells its message in the log: the CI keeps no report
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 // One JVM per SDK of robolectric.properties. Robolectric runs each SDK in
