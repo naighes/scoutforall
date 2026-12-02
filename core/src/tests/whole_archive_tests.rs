@@ -256,6 +256,40 @@ mod tests {
         assert_eq!(of("match_videos", "anchor_event")[0], json!(id(71)));
     }
 
+    /// On Windows the files of the archive go with `/`, whatever the case
+    /// of the letters of their path (the CI runs it on Windows).
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_are_exported_with_slashes() {
+        let db = archive();
+        let m1 = id(11);
+        let sql = format!(
+            r"DELETE FROM match_video_files;
+             INSERT INTO match_video_files (match_id, position, path) VALUES
+                 ('{m1}', 0, '.videos\a.mp4'),
+                 ('{m1}', 1, 'c:\data\.videos\b.mp4'),
+                 ('{m1}', 2, 'D:\Cam\GOPR0001.mp4'),
+                 ('{m1}', 3, '\\nas\share\c.mp4');"
+        );
+        db.write(|tx| {
+            tx.execute_batch(&sql).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let archive = export(
+            &db,
+            Path::new(r"C:\Data"),
+            &Map::new(),
+            Contacts::Left,
+            now(),
+        );
+        let files = files(&archive.unwrap());
+        assert_eq!(
+            column(&files, "match_video_files", "path"),
+            [".videos/a.mp4", ".videos/b.mp4", "GOPR0001.mp4", "c.mp4"]
+        );
+    }
+
     #[test]
     fn a_video_tied_to_an_event_not_exported_keeps_its_time() {
         let db = filmed();

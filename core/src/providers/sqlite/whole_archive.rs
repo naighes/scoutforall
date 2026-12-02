@@ -40,7 +40,7 @@ use crate::{
     },
     settings::ARCHIVE_KEYS,
     storage::{Store, StoreEntry, layout, write_json},
-    video::{file_name, in_archive, is_document, resolved_path},
+    video::{file_name, in_archive, is_document, resolved_path, under},
 };
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -543,7 +543,7 @@ fn portable<'a>(tables: Vec<(&'a str, Vec<Row>)>, folder: &Path) -> Vec<(&'a str
 fn portable_path(folder: &Path, stored: &str, name: Option<&str>) -> String {
     let resolved = resolved_path(folder, stored);
     let inside = in_archive(folder, stored)
-        .then(|| resolved.strip_prefix(folder).ok())
+        .then(|| under(folder, &resolved))
         .flatten();
     match (inside, name) {
         (Some(inside), _) => inside

@@ -541,10 +541,33 @@ pub fn anchor_on(event: EventRef, timestamp: DateTime<Utc>, offset_ms: i64) -> A
 
 /// The path to save: relative to the folder of the data when in it.
 pub fn stored_path(data_folder: &Path, file: &Path) -> String {
-    file.strip_prefix(data_folder)
+    under(data_folder, file)
+        .as_deref()
         .unwrap_or(file)
         .to_string_lossy()
         .into_owned()
+}
+
+/// `file` from `folder` on, when under it: on Windows whatever the case of
+/// the letters, as its file systems (`C:\Users` is `c:\users`).
+pub fn under(folder: &Path, file: &Path) -> Option<PathBuf> {
+    under_folding(folder, file, cfg!(windows))
+}
+
+/// `under`, the case of the letters ignored when `fold`.
+pub(crate) fn under_folding(folder: &Path, file: &Path, fold: bool) -> Option<PathBuf> {
+    let same = |a: Component, b: Component| match fold {
+        true => {
+            a.as_os_str().to_string_lossy().to_lowercase()
+                == b.as_os_str().to_string_lossy().to_lowercase()
+        }
+        false => a == b,
+    };
+    let mut rest = file.components();
+    let held = folder
+        .components()
+        .all(|part| rest.next().is_some_and(|other| same(part, other)));
+    held.then(|| rest.collect())
 }
 
 /// The file of a saved path: in the folder of the data unless absolute, or
@@ -609,10 +632,8 @@ fn percent_decoded(text: &str) -> String {
 /// the folder they are in).
 pub fn in_archive(archive_folder: &Path, stored: &str) -> bool {
     !is_document(stored)
-        && resolved_path(archive_folder, stored)
-            .strip_prefix(archive_folder)
-            .is_ok_and(|rest| {
-                !rest.starts_with(layout::ARCHIVES)
-                    && rest.components().all(|c| matches!(c, Component::Normal(_)))
-            })
+        && under(archive_folder, &resolved_path(archive_folder, stored)).is_some_and(|rest| {
+            !rest.starts_with(layout::ARCHIVES)
+                && rest.components().all(|c| matches!(c, Component::Normal(_)))
+        })
 }

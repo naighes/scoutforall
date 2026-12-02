@@ -12,7 +12,7 @@ mod tests {
             Anchor, AnchorSource, Correction, EventRef, StoredProfile, TimeEffect,
             VIDEO_PROFILE_VERSION, VideoFile, VideoProfile, VideoUse, anchor, anchor_on,
             anchor_source, in_archive, in_order, of_matches, offset_ms, outside, place,
-            resolved_path, start_from_name, stored_path, users_of,
+            resolved_path, start_from_name, stored_path, under_folding, users_of,
         },
     };
     use chrono::{DateTime, FixedOffset, TimeDelta, TimeZone, Utc};
@@ -339,6 +339,59 @@ mod tests {
         let other = data.join(".archives/1234");
         assert!(in_archive(&other, ".videos/a.mp4"));
         assert!(!in_archive(&other, "/home/me/.scout4all/.videos/a.mp4"));
+    }
+
+    /// Under a folder whatever the case of the letters when folding, as on
+    /// Windows; the other systems as they are (`under`).
+    #[test]
+    fn under_a_folder_whatever_the_case_when_folding() {
+        let data = Path::new("/Home/Me/.scout4all");
+        let file = Path::new("/home/me/.Scout4all/.videos/A.mp4");
+        assert_eq!(
+            under_folding(data, file, true),
+            Some(Path::new(".videos/A.mp4").to_path_buf())
+        );
+        assert_eq!(under_folding(data, file, false), None);
+        assert_eq!(
+            under_folding(data, Path::new("/Home/Me/.scout4all/a.mp4"), false),
+            Some(Path::new("a.mp4").to_path_buf())
+        );
+        assert_eq!(
+            under_folding(data, data, true),
+            Some(Path::new("").to_path_buf())
+        );
+        assert_eq!(under_folding(data, Path::new("/home/me"), true), None);
+        assert_eq!(
+            under_folding(data, Path::new("/home/me/.scout4all-old/a.mp4"), true),
+            None
+        );
+    }
+
+    /// The paths of Windows: a drive, `\`, the case of the letters that the
+    /// file system ignores (the CI runs them on Windows).
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_of_the_archive() {
+        let data = Path::new(r"C:\Users\Me\.scout4all");
+        let inside = Path::new(r"c:\users\me\.scout4all\.videos\a.mp4");
+        assert_eq!(stored_path(data, inside), r".videos\a.mp4");
+        assert_eq!(
+            resolved_path(data, r".videos\a.mp4"),
+            Path::new(r"C:\Users\Me\.scout4all\.videos\a.mp4")
+        );
+        assert_eq!(
+            stored_path(data, Path::new(r"D:\Cam\b.mp4")),
+            r"D:\Cam\b.mp4"
+        );
+        assert!(in_archive(data, r".videos\a.mp4"));
+        assert!(in_archive(data, ".videos/a.mp4"));
+        assert!(in_archive(data, r"C:\USERS\ME\.SCOUT4ALL\.videos\a.mp4"));
+        assert!(!in_archive(data, r"D:\Cam\b.mp4"));
+        assert!(!in_archive(data, r"C:x.mp4"));
+        assert!(!in_archive(data, r"\\nas\share\c.mp4"));
+        assert!(!in_archive(data, r".archives\1234\.videos\a.mp4"));
+        let other = data.join(r".archives\1234");
+        assert!(in_archive(&other, r".videos\a.mp4"));
     }
 
     #[test]
