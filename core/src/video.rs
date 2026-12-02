@@ -562,16 +562,22 @@ pub fn is_document(stored: &str) -> bool {
     stored.starts_with("content://")
 }
 
-/// The end of a path, or of a `content://` (its last part, decoded).
+/// The end of a path, or of a `content://` (its last part, decoded): a file
+/// of the disk keeps its name as it is (`%` and `:` included).
 pub fn file_name(path: &str) -> String {
     let last = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let decoded = percent_decoded(last);
-    // a document of Android: "primary:Movies/20261101 175252.mp4"
-    decoded
-        .rsplit(['/', ':'])
-        .next()
-        .unwrap_or(&decoded)
-        .to_string()
+    match is_document(path) {
+        false => last.to_string(),
+        true => {
+            let decoded = percent_decoded(last);
+            // a document of Android: "primary:Movies/20261101 175252.mp4"
+            decoded
+                .rsplit(['/', ':'])
+                .next()
+                .unwrap_or(&decoded)
+                .to_string()
+        }
+    }
 }
 
 fn percent_decoded(text: &str) -> String {

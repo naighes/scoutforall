@@ -2553,5 +2553,8 @@ pub(crate) mod tests {
             "20261101 175252.mp4"
         );
         assert_eq!(file_name("/Users/me/Movies/a.mp4"), "a.mp4");
+        // a file of the disk is named as it is: nothing decoded, nor cut
+        assert_eq!(file_name("/Users/me/Movies/100%25 a:b.mp4"), "100%25 a:b.mp4");
+        assert_eq!(file_name("C:\\Users\\me\\a.mp4"), "a.mp4");
     }
 }
