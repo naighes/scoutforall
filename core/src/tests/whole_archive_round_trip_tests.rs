@@ -228,6 +228,15 @@ mod tests {
         fs::create_dir_all(folder.join(".videos")).unwrap();
         fs::write(folder.join(".videos/in.mp4"), "video").unwrap();
         fs::write(folder.join(".videos/rec.mp4"), "video").unwrap();
+        // two cameras, two files of the same name outside the archive
+        for (camera, content) in [("cam1", "seven.."), ("cam2", "eight...")] {
+            fs::create_dir_all(data.path().join(camera)).unwrap();
+            fs::write(data.path().join(camera).join("GOPR0001.mp4"), content).unwrap();
+        }
+        let (cam1, cam2) = (
+            data.path().join("cam1/GOPR0001.mp4").display().to_string(),
+            data.path().join("cam2/GOPR0001.mp4").display().to_string(),
+        );
         let mut matches = vec![];
         for seed in SEEDS {
             matches.push(played(&p, seed, ScoutingMode::Both).await);
@@ -278,6 +287,8 @@ mod tests {
                      ('{m1}', 0, '.videos/in.mp4', '2026-11-26T11:59:00Z', 'in.mp4', 1234, '{digest}'),
                      ('{m1}', 1, '{inside}', NULL, 'rec.mp4', NULL, NULL),
                      ('{m1}', 2, '/elsewhere/out.mp4', NULL, NULL, 99, NULL),
+                     ('{m1}', 3, '{cam1}', NULL, 'GOPR0001.mp4', NULL, NULL),
+                     ('{m1}', 4, '{cam2}', NULL, 'GOPR0001.mp4', NULL, NULL),
                      ('{m2}', 0, 'content://films/42', NULL, 'phone.mp4', NULL, NULL),
                      ('{m2}', 1, '.videos/in.mp4', NULL, 'in.mp4', 1234, '{digest}');
                  INSERT INTO match_video_corrections VALUES
@@ -412,6 +423,33 @@ mod tests {
         (data, made, db)
     }
 
+    /// The archive with the column of the first file of video set to `value`.
+    fn with_identity(archive: &[u8], column: &str, value: Json) -> Vec<u8> {
+        let mut files: BTreeMap<String, Vec<u8>> = unzip(archive).unwrap().into_iter().collect();
+        let name = "match_video_files.json";
+        let mut rows: Vec<Map<String, Json>> = serde_json::from_slice(&files[name]).unwrap();
+        rows[0].insert(column.into(), value);
+        files.insert(name.into(), serde_json::to_vec(&rows).unwrap());
+        zip_files(&files.into_iter().collect::<Vec<_>>(), Stored).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_size_or_a_digest_that_cannot_be_is_refused() {
+        let archive = full().await.export(Contacts::Included);
+        assert!(check(&archive, &english()).is_ok());
+        let upper = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
+        for (column, value) in [
+            ("size", json!(-1)),
+            ("sha256", json!("abc")),
+            ("sha256", json!(upper)),
+            ("sha256", json!("g".repeat(64))),
+            ("sha256", json!(5)),
+        ] {
+            let bad = with_identity(&archive, column, value.clone());
+            assert!(check(&bad, &english()).is_err(), "{column} {value}");
+        }
+    }
+
     fn folder(data: &Path, archive: &LocalArchive) -> PathBuf {
         data.join(layout::archive_folder(&archive.id))
     }
@@ -459,7 +497,7 @@ mod tests {
             .for_each(|(name, table)| {
                 // the paths of the videos are told apart below
                 let comparable = |t: &Table| match name.as_str() {
-                    "match_video_files" => t.clone().without("path"),
+                    "match_video_files" => t.clone().without("path").without("size"),
                     _ => t.clone(),
                 };
                 assert_eq!(comparable(&after[name]), comparable(table), "{name}");
@@ -476,10 +514,21 @@ mod tests {
                 ".videos/in.mp4",
                 ".videos/rec.mp4",
                 "out.mp4",
+                "1/GOPR0001.mp4",
+                "2/GOPR0001.mp4",
                 "phone.mp4",
                 ".videos/in.mp4",
             ]
         );
+        // the size not known is read from the disk, when the file is there
+        let sizes = texts(
+            &db,
+            "SELECT CAST(coalesce(size, '-') AS TEXT) FROM match_video_files f
+             JOIN matches m ON m.id = f.match_id
+             ORDER BY f.match_id = (SELECT match_id FROM match_videos WHERE anchor_at IS NULL),
+                 f.position",
+        );
+        assert_eq!(sizes, ["1234", "5", "99", "7", "8", "-", "1234"]);
         let config = fs::read(there.join(layout::CONFIG)).unwrap();
         assert_eq!(
             serde_json::from_slice::<Map<String, Json>>(&config).unwrap(),

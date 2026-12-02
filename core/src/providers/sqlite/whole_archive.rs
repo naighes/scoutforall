@@ -40,15 +40,15 @@ use crate::{
     },
     settings::ARCHIVE_KEYS,
     storage::{Store, StoreEntry, layout, write_json},
-    video::{file_name, in_archive, resolved_path},
+    video::{file_name, in_archive, is_document, resolved_path},
 };
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde_json::{Map, Value as Json};
 use std::{
-    collections::HashSet,
-    fs,
-    path::{Component, Path},
+    collections::{HashMap, HashSet},
+    fs::{self, Metadata},
+    path::{Component, Path, PathBuf},
 };
 use uuid::Uuid;
 use zip::CompressionMethod::Deflated;
@@ -221,11 +221,35 @@ pub fn check(archive: &[u8], language: &Language) -> Result<Staged, AppError> {
     load(&staging, tables.map(|(table, _)| *table), &files, labels)?;
     db::migrate(&mut staging, MIGRATIONS)?;
     archive_assets::stage(&staging, &files, labels)?;
+    identities(&staging, labels)?;
     replays(&mut staging, language)?;
     Ok(Staged {
         db: staging,
         preferences: of_the_archive(&preferences),
     })
+}
+
+/// The size and the SHA-256 of the files of video, when there are, are
+/// possible: not a negative size, 64 lowercase hexadecimal digits.
+fn identities(staging: &Connection, labels: &Labels) -> Result<(), AppError> {
+    let impossible: i64 = staging
+        .query_row(
+            "SELECT count(*) FROM match_video_files
+             WHERE size < 0
+                OR (sha256 IS NOT NULL
+                    AND (typeof(sha256) <> 'text' OR length(sha256) <> 64
+                         OR sha256 GLOB '*[^0-9a-f]*'))",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sqlite)?;
+    match impossible {
+        0 => Ok(()),
+        n => Err(invalid(
+            labels,
+            format!("{n} files of video with a size or a digest that cannot be"),
+        )),
+    }
 }
 
 /// The version of the schema of the rows, when this app reads them.
@@ -449,17 +473,26 @@ fn portable<'a>(tables: Vec<(&'a str, Vec<Row>)>, folder: &Path) -> Vec<(&'a str
                         row
                     })
                     .collect(),
-                "match_video_files" => rows
-                    .into_iter()
-                    .map(|mut row| {
-                        let path = archive::text(&row, "path")
-                            .map(|path| portable_path(folder, path, archive::text(&row, "name")));
-                        if let Some(path) = path {
-                            row.insert("path".into(), Json::from(path));
-                        }
-                        row
-                    })
-                    .collect(),
+                "match_video_files" => {
+                    let homonyms = homonyms(folder, &rows);
+                    rows.into_iter()
+                        .map(|mut row| {
+                            let stored = archive::text(&row, "path").map(String::from);
+                            if let Some(stored) = stored {
+                                let name = archive::text(&row, "name");
+                                let path = portable_path(folder, &stored, name);
+                                let path = told_apart(&homonyms, folder, &stored, path);
+                                row.insert("path".into(), Json::from(path));
+                                if row.get("size").is_none_or(Json::is_null)
+                                    && let Some(size) = size_on_disk(folder, &stored)
+                                {
+                                    row.insert("size".into(), Json::from(size));
+                                }
+                            }
+                            row
+                        })
+                        .collect()
+                }
                 "match_video_corrections" => rows
                     .into_iter()
                     .filter(|row| exported(row, "event_id"))
@@ -488,6 +521,61 @@ fn portable_path(folder: &Path, stored: &str, name: Option<&str>) -> String {
             .join("/"),
         (None, Some(name)) => name.to_string(),
         (None, None) => file_name(stored),
+    }
+}
+
+/// The size of the file of a saved path, when it's there to read.
+fn size_on_disk(folder: &Path, stored: &str) -> Option<u64> {
+    (!is_document(stored))
+        .then(|| fs::metadata(resolved_path(folder, stored)).ok())
+        .flatten()
+        .filter(Metadata::is_file)
+        .map(|meta| meta.len())
+}
+
+/// The files outside the archive that share a name, by name: the paths
+/// they are at (resolved, each once), in the order of the rows.
+fn homonyms(folder: &Path, rows: &[Row]) -> HashMap<String, Vec<PathBuf>> {
+    rows.iter()
+        .filter_map(|row| {
+            let stored = archive::text(row, "path")?;
+            let name = archive::text(row, "name");
+            (!in_archive(folder, stored)).then(|| {
+                (
+                    name.map_or_else(|| file_name(stored), String::from),
+                    resolved_path(folder, stored),
+                )
+            })
+        })
+        .fold(HashMap::new(), |mut by_name, (name, path)| {
+            let paths: &mut Vec<PathBuf> = by_name.entry(name).or_default();
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+            by_name
+        })
+        .into_iter()
+        .filter(|(_, paths)| paths.len() > 1)
+        .collect()
+}
+
+/// The `path` exported of a file outside the archive: in a numbered folder
+/// (`1/name`, `2/name`) when another file out there has the same name, so
+/// that the two stay two files. The name stays its last part.
+fn told_apart(
+    homonyms: &HashMap<String, Vec<PathBuf>>,
+    folder: &Path,
+    stored: &str,
+    path: String,
+) -> String {
+    let resolved = resolved_path(folder, stored);
+    match homonyms
+        .get(&path)
+        .and_then(|paths| paths.iter().position(|p| *p == resolved))
+        .filter(|_| !in_archive(folder, stored))
+    {
+        Some(n) => format!("{}/{path}", n + 1),
+        None => path,
     }
 }
 
