@@ -386,8 +386,10 @@ pub trait VideoProfiles: Send + Sync {
 
     /// What the files saved as one of `paths` are, known from reading
     /// them: kept by the ones that don't know it yet. A file of another
-    /// size, or with another digest, is another file: left as it is.
-    async fn identify(&self, paths: &[String], content: &Content) -> Result<(), AppError>;
+    /// size, or with another digest, is another file: left as it is. How
+    /// many files learned something: none when all knew it already or are
+    /// other files.
+    async fn identify(&self, paths: &[String], content: &Content) -> Result<usize, AppError>;
 
     /// Saves the profile of the match of team A `team_id`.
     async fn write(

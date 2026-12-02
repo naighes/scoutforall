@@ -115,11 +115,14 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
         }
     }
 
-    /** `true` when the identity was saved. */
+    /** `true` when the identity was saved. A document of another size than
+     * the one saved is another file: not read (the core leaves out the
+     * files of the disk alike). */
     private suspend fun read(file: PendingFile): Boolean = when {
         !file.document -> app.coreOnIo { it.identifyFileUntil(file.path, stop) }
         else -> {
             val before = seenOf(app, file.path) ?: throw IOException(file.path)
+            if (file.size != null && file.size != before.size) return false
             val content = open(app, file.path).use { from -> pour(from, null) { goOn() } }
             if (stopped) throw CopyStopped()
             val after = seenOf(app, file.path) ?: throw IOException(file.path)

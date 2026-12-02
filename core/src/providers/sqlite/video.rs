@@ -95,9 +95,9 @@ impl VideoProfiles for SqliteVideoProfiles {
                     .map(|_| ())
                     .map_err(sqlite)
                 })?;
-                one.content
-                    .as_ref()
-                    .map_or(Ok(()), |content| fill_identity(tx, &one.to, content))
+                one.content.as_ref().map_or(Ok(()), |content| {
+                    fill_identity(tx, &one.to, content).map(drop)
+                })
             })
         })
     }
@@ -129,11 +129,11 @@ impl VideoProfiles for SqliteVideoProfiles {
         })
     }
 
-    async fn identify(&self, paths: &[String], content: &Content) -> Result<(), AppError> {
+    async fn identify(&self, paths: &[String], content: &Content) -> Result<usize, AppError> {
         self.0.write(|tx| {
-            paths
-                .iter()
-                .try_for_each(|path| fill_identity(tx, path, content))
+            paths.iter().try_fold(0, |written, path| {
+                fill_identity(tx, path, content).map(|n| written + n)
+            })
         })
     }
 
@@ -261,16 +261,16 @@ pub(crate) fn forget_video(tx: &Transaction, match_id: Uuid) -> Result<(), AppEr
 
 /// What the files saved as `path` are, for the ones that don't know it: a
 /// file of another size or with another digest is another file, left as it
-/// is.
-fn fill_identity(tx: &Transaction, path: &str, content: &Content) -> Result<(), AppError> {
+/// is. How many rows learned something.
+fn fill_identity(tx: &Transaction, path: &str, content: &Content) -> Result<usize, AppError> {
     let size =
         i64::try_from(content.size).map_err(|e| AppError::IO(IOError::Msg(e.to_string())))?;
     tx.execute(
         "UPDATE match_video_files SET size = coalesce(size, ?2), sha256 = coalesce(sha256, ?3)
-         WHERE path = ?1 AND (size IS NULL OR size = ?2) AND (sha256 IS NULL OR sha256 = ?3)",
+         WHERE path = ?1 AND (size IS NULL OR size = ?2) AND (sha256 IS NULL OR sha256 = ?3)
+           AND (size IS NULL OR sha256 IS NULL)",
         params![path, size, content.digest],
     )
-    .map(|_| ())
     .map_err(sqlite)
 }
 

@@ -171,6 +171,7 @@ impl Scout4All {
                 digest: sha256,
             },
         )
+        .map(drop)
     }
 }
 
@@ -202,12 +203,13 @@ impl Scout4All {
     }
 
     /// `content` kept by every way the uses save the file at `path`.
+    /// How many files learned something.
     pub(crate) fn identify_paths_of(
         &self,
         uses: &[VideoUse],
         path: &str,
         content: &Content,
-    ) -> Result<(), MobileError> {
+    ) -> Result<usize, MobileError> {
         let folder = self.archive_folder();
         let file = video::resolved_path(folder, path);
         let paths: Vec<String> = uses

@@ -210,6 +210,34 @@ mod tests {
         drop(job);
     }
 
+    /// A file of another size than the one saved is another file: left
+    /// without identity, not read again and again, and the next one is read.
+    #[test]
+    fn a_file_of_another_size_does_not_hold_the_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, team, m) = imported(&dir);
+        let folder = tempfile::tempdir().unwrap();
+        let other = NewVideoFile {
+            size: Some(99),
+            ..added(folder.path(), "a.mp4", b"abc")
+        };
+        let next = added(folder.path(), "b.mp4", b"def");
+        core.clone()
+            .video_review(team, m, MatchSide::A, None)
+            .unwrap()
+            .add_files(vec![other.clone(), next.clone()], 0)
+            .unwrap();
+        let job = IdentityJob::start(core.clone());
+        let pending = |path: &str| {
+            core.pending_identities()
+                .unwrap()
+                .iter()
+                .any(|p| p.path == path)
+        };
+        assert!(until(|| !pending(&next.path)), "b.mp4 never read");
+        drop(job);
+    }
+
     #[test]
     fn a_job_started_paused_reads_nothing_until_it_goes_on() {
         let dir = tempfile::tempdir().unwrap();

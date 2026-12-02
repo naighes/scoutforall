@@ -4,7 +4,7 @@
 //! short, which starts again from the first byte.
 //!
 //! The files of the archive and of the desktop are read here
-//! (`identify_file`); the documents of Android (`content://`) only the app.clone()
+//! (`identify_file`); the documents of Android (`content://`) only the app
 //! opens, so it reads them and tells what it saw (`save_identity`), with
 //! the file as it was before and after the read: a file that changed while
 //! it was read is not saved.
@@ -65,7 +65,9 @@ impl Scout4All {
     /// The files to identify, each once (the same file saved in different
     /// ways, or in several matches, counts once), the oldest match first.
     /// The files of the disk that are not there are left out (found again
-    /// by a relink, they come back); the documents can't be told.
+    /// by a relink, they come back), and so are those of another size than
+    /// the one saved: another file at the same path, never to be read (the
+    /// app checks the documents, it alone can tell their size).
     pub fn pending_identities(&self) -> Result<Vec<PendingFile>, MobileError> {
         let folder = self.archive_folder();
         let pending: Vec<PendingIdentity> = self
@@ -79,8 +81,13 @@ impl Scout4All {
         for one in pending {
             let document = video::is_document(&one.path);
             let resolved = video::resolved_path(folder, &one.path);
-            if !document && seen(&resolved).is_none() {
-                continue;
+            let on_disk = (!document).then(|| seen(&resolved).map(|s| s.size));
+            match (on_disk, one.size) {
+                // not there
+                (Some(None), _) => continue,
+                // another file
+                (Some(Some(there)), Some(saved)) if there != saved => continue,
+                _ => {}
             }
             match at.get(&resolved).copied().and_then(|i| files.get_mut(i)) {
                 Some(there) => there.size = there.size.or(one.size),
@@ -98,11 +105,12 @@ impl Scout4All {
     }
 
     /// What the app read of the file saved as `path`: `size` and `sha256`
-    /// are kept by the files using it that don't know them. Not saved
-    /// (`false`) when the file was not the same before and after the
-    /// read, or the bytes read are not all it has; a digest that is not
-    /// one is refused. A file of another size, or one that was relinked
-    /// elsewhere meanwhile, receives nothing.
+    /// are kept by the files using it that don't know them; `true` when
+    /// one did. Not saved (`false`) when the file was not the same before
+    /// and after the read, or the bytes read are not all it has; nor when
+    /// no file learned anything: of another size (another file), relinked
+    /// elsewhere meanwhile, or known already. A digest that is not one is
+    /// refused. The job leaves a `false` out, so that it isn't read again.
     pub fn save_identity(
         &self,
         path: String,
@@ -120,7 +128,7 @@ impl Scout4All {
             return Ok(false);
         }
         let uses = self.video_uses()?;
-        self.identify_paths_of(
+        let written = self.identify_paths_of(
             &uses,
             &path,
             &Content {
@@ -128,7 +136,7 @@ impl Scout4All {
                 digest: sha256,
             },
         )?;
-        Ok(true)
+        Ok(written > 0)
     }
 
     /// Reads the file saved as `path`, a normal one, and saves its
@@ -152,8 +160,8 @@ impl Scout4All {
 
 impl Scout4All {
     /// Reads the file saved as `path` (not a document) and saves its
-    /// identity (`save_identity`). `proceed` is told how many bytes were
-    /// read, and cancels answering false.
+    /// identity (`save_identity`, and so its answer). `proceed` is told how
+    /// many bytes were read, and cancels answering false.
     pub fn identify_file(
         &self,
         path: &str,
@@ -337,9 +345,9 @@ mod tests {
             )
             .unwrap()
         );
-        // the row knows another size: another file
+        // the row knows another size: another file, nothing saved
         assert!(
-            app.save_identity(
+            !app.save_identity(
                 one.path.clone(),
                 at(6, None),
                 at(6, None),
@@ -351,7 +359,7 @@ mod tests {
         assert_eq!(identities(&app, &team, &m)[0].2, None);
         // a path no longer used (relinked meanwhile) gets nothing
         assert!(
-            app.save_identity(
+            !app.save_identity(
                 "/else/where.mp4".into(),
                 at(5, None),
                 at(5, None),
@@ -368,10 +376,51 @@ mod tests {
         );
         // as it should be
         assert!(
-            app.save_identity(one.path, at(5, Some(3)), at(5, Some(3)), 5, digest.clone())
+            app.save_identity(
+                one.path.clone(),
+                at(5, Some(3)),
+                at(5, Some(3)),
+                5,
+                digest.clone()
+            )
+            .unwrap()
+        );
+        assert_eq!(identities(&app, &team, &m)[0].2, Some(digest.clone()));
+        // known already: nothing more learned
+        assert!(
+            !app.save_identity(one.path, at(5, None), at(5, None), 5, digest)
                 .unwrap()
         );
-        assert_eq!(identities(&app, &team, &m)[0].2, Some(digest));
+    }
+
+    /// A file of another size than the one saved is another file: not
+    /// listed, so that the job doesn't read it.
+    #[test]
+    fn a_file_of_another_size_is_not_to_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let files = tempfile::tempdir().unwrap();
+        let other = NewVideoFile {
+            size: Some(99),
+            ..added(files.path(), "a.mp4", b"abc")
+        };
+        let same = NewVideoFile {
+            size: Some(3),
+            ..added(files.path(), "b.mp4", b"def")
+        };
+        app.clone()
+            .video_review(team.clone(), m.clone(), MatchSide::A, None)
+            .unwrap()
+            .add_files(vec![other.clone(), same.clone()], 0)
+            .unwrap();
+        let pending = app.pending_identities().unwrap();
+        assert_eq!(
+            pending.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(),
+            [same.path.as_str()]
+        );
+        // read anyway, it saves nothing and says so
+        assert!(!app.identify_file(&other.path, &mut |_| true).unwrap());
+        assert_eq!(identities(&app, &team, &m)[0].2, None);
     }
 
     #[test]

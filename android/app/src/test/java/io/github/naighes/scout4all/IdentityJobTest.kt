@@ -71,6 +71,23 @@ class IdentityJobTest {
         app.stopIdentifying()
     }
 
+    /** A document of another size than the one saved is another file: not
+     * read, nor again and again; the job goes on to the next one and ends. */
+    @Test
+    fun aDocumentOfAnotherSizeIsNotRead() {
+        val inside = File(app.filesDir, "inside.mp4").apply { writeText("a video") }
+        val (team, match) = aMatch(
+            NewVideoFile(document, "d.mp4", size = 99UL),
+            NewVideoFile(inside.path, "inside.mp4"),
+        )
+        var opened = 0
+        DocumentsOfTest.onOpen = { opened++ }
+        untilIdle()
+        assertEquals(0, opened)
+        assertEquals(listOf<Pair<ULong?, String?>>(99UL to null, 7UL to A_VIDEO), identities(team, match))
+        app.stopIdentifying()
+    }
+
     /** Stopped (the app left the screen): nothing is read, nothing saved. */
     @Test
     fun nothingIsReadOnceStopped() {

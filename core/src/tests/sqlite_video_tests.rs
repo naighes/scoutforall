@@ -677,6 +677,16 @@ mod tests {
             digest: digest.into(),
         };
         let found = "b".repeat(64);
+        // the file without a digest learns it: one row
+        let written = p
+            .videos
+            .identify(
+                &["/Volumes/camera/parte 2.mp4".into()],
+                &content(42, &found),
+            )
+            .await
+            .unwrap();
+        assert_eq!(written, 1);
         let with = |from: &str, to: &str, content| Repoint {
             content: Some(content),
             ..repoint(from, to)
@@ -716,16 +726,27 @@ mod tests {
         ];
         assert_eq!(identities().await, expected);
 
-        // of another size: not this file
-        p.videos
+        // of another size: not this file, none learned anything
+        let written = p
+            .videos
             .identify(&["/new/b.mp4".into()], &content(43, &"c".repeat(64)))
             .await
             .unwrap();
+        assert_eq!(written, 0);
         // the same size, another digest: not this file either
-        p.videos
+        let written = p
+            .videos
             .identify(&["/new/b.mp4".into()], &content(42, &"c".repeat(64)))
             .await
             .unwrap();
+        assert_eq!(written, 0);
+        // the same identity: known already, nothing learned
+        let written = p
+            .videos
+            .identify(&["/new/b.mp4".into()], &content(42, &found))
+            .await
+            .unwrap();
+        assert_eq!(written, 0);
         assert_eq!(identities().await, expected);
     }
 
