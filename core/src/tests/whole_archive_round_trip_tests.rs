@@ -440,6 +440,8 @@ mod tests {
         let upper = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
         for (column, value) in [
             ("size", json!(-1)),
+            ("size", json!("abc")),
+            ("size", json!(1.5)),
             ("sha256", json!("abc")),
             ("sha256", json!(upper)),
             ("sha256", json!("g".repeat(64))),

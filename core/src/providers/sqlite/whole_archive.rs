@@ -508,14 +508,16 @@ fn portable<'a>(tables: Vec<(&'a str, Vec<Row>)>, folder: &Path) -> Vec<(&'a str
                     })
                     .collect(),
                 "match_video_files" => {
-                    let homonyms = homonyms(folder, &rows);
+                    let outside = outside_paths(folder, &rows);
                     rows.into_iter()
                         .map(|mut row| {
                             let stored = archive::text(&row, "path").map(String::from);
                             if let Some(stored) = stored {
                                 let name = archive::text(&row, "name");
-                                let path = portable_path(folder, &stored, name);
-                                let path = told_apart(&homonyms, folder, &stored, path);
+                                let path = outside
+                                    .get(&resolved_path(folder, &stored))
+                                    .cloned()
+                                    .unwrap_or_else(|| portable_path(folder, &stored, name));
                                 row.insert("path".into(), Json::from(path));
                                 if row.get("size").is_none_or(Json::is_null)
                                     && let Some(size) = size_on_disk(folder, &stored)
@@ -553,8 +555,19 @@ fn portable_path(folder: &Path, stored: &str, name: Option<&str>) -> String {
             .map(|part| part.to_string_lossy())
             .collect::<Vec<_>>()
             .join("/"),
-        (None, Some(name)) => name.to_string(),
-        (None, None) => file_name(stored),
+        (None, Some(name)) => path_part(name),
+        (None, None) => path_part(&file_name(stored)),
+    }
+}
+
+/// A name as the last part of a path the import takes (`plain_relative`):
+/// no separator, never empty nor a step out. The name kept by the row,
+/// the one the file is found again by, stays as it was.
+fn path_part(name: &str) -> String {
+    let part = name.replace(['/', '\\'], "_");
+    match part.as_str() {
+        "" | "." | ".." => "video.mp4".to_string(),
+        _ => part,
     }
 }
 
@@ -567,50 +580,54 @@ fn size_on_disk(folder: &Path, stored: &str) -> Option<u64> {
         .map(|meta| meta.len())
 }
 
-/// The files outside the archive that share a name, by name: the paths
-/// they are at (resolved, each once), in the order of the rows.
-fn homonyms(folder: &Path, rows: &[Row]) -> HashMap<String, Vec<PathBuf>> {
-    rows.iter()
-        .filter_map(|row| {
-            let stored = archive::text(row, "path")?;
-            let name = archive::text(row, "name");
-            (!in_archive(folder, stored)).then(|| {
-                (
-                    name.map_or_else(|| file_name(stored), String::from),
-                    resolved_path(folder, stored),
-                )
-            })
-        })
-        .fold(HashMap::new(), |mut by_name, (name, path)| {
-            let paths: &mut Vec<PathBuf> = by_name.entry(name).or_default();
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-            by_name
-        })
+/// The paths exported of the files outside the archive, by where they are
+/// (resolved): their name (`portable_path`), or a numbered folder
+/// (`1/name`, `2/name`) when another file has the same one, so that the
+/// two stay two files: another file outside, or one of the archive with
+/// that path (still missing since the archive was imported). The name
+/// stays the last part; the numbers taken by the archive are skipped.
+fn outside_paths(folder: &Path, rows: &[Row]) -> HashMap<PathBuf, String> {
+    let files = rows.iter().filter_map(|row| {
+        let stored = archive::text(row, "path")?;
+        Some((stored, portable_path(folder, stored, archive::text(row, "name"))))
+    });
+    let inside: HashSet<String> = files
+        .clone()
+        .filter(|(stored, _)| in_archive(folder, stored))
+        .map(|(_, path)| path)
+        .collect();
+    // each file once, the first row telling its name, in the order of the rows
+    let mut seen = HashSet::new();
+    let by_name = files
+        .filter(|(stored, _)| !in_archive(folder, stored))
+        .map(|(stored, name)| (resolved_path(folder, stored), name))
+        .filter(|(file, _)| seen.insert(file.clone()))
+        .fold(
+            HashMap::<String, Vec<PathBuf>>::new(),
+            |mut by_name, (file, name)| {
+                by_name.entry(name).or_default().push(file);
+                by_name
+            },
+        );
+    by_name
         .into_iter()
-        .filter(|(_, paths)| paths.len() > 1)
+        .flat_map(|(name, files)| {
+            let alone = files.len() == 1 && !inside.contains(&name);
+            let numbered: Vec<String> = (1..)
+                .map(|n| format!("{n}/{name}"))
+                .filter(|path| !inside.contains(path))
+                .take(files.len())
+                .collect();
+            files
+                .into_iter()
+                .zip(numbered)
+                .map(move |(file, path)| match alone {
+                    true => (file, name.clone()),
+                    false => (file, path),
+                })
+                .collect::<Vec<_>>()
+        })
         .collect()
-}
-
-/// The `path` exported of a file outside the archive: in a numbered folder
-/// (`1/name`, `2/name`) when another file out there has the same name, so
-/// that the two stay two files. The name stays its last part.
-fn told_apart(
-    homonyms: &HashMap<String, Vec<PathBuf>>,
-    folder: &Path,
-    stored: &str,
-    path: String,
-) -> String {
-    let resolved = resolved_path(folder, stored);
-    match homonyms
-        .get(&path)
-        .and_then(|paths| paths.iter().position(|p| *p == resolved))
-        .filter(|_| !in_archive(folder, stored))
-    {
-        Some(n) => format!("{}/{path}", n + 1),
-        None => path,
-    }
 }
 
 /// The texts of a column of the rows of a table.

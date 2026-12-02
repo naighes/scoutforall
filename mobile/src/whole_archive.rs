@@ -315,6 +315,124 @@ mod tests {
         );
     }
 
+    /// A file of an archive imported, still missing (its path is in the
+    /// archive, its name only), and a new one of the same name outside it
+    /// (a card formatted again): exported, they stay two files.
+    #[test]
+    fn a_missing_file_and_a_new_one_of_the_same_name_stay_two() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let cards = tempfile::tempdir().unwrap();
+        let card = |n: &str, bytes: &[u8]| {
+            let folder = cards.path().join(n);
+            std::fs::create_dir_all(&folder).unwrap();
+            let path = folder.join("GOPR0001.mp4");
+            std::fs::write(&path, bytes).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let add = |app: &Arc<Scout4All>, path: &str| {
+            app.clone()
+                .video_review(team.clone(), m.clone(), MatchSide::A, None)
+                .unwrap()
+                .add_files(
+                    vec![NewVideoFile {
+                        path: path.to_string(),
+                        name: "GOPR0001.mp4".into(),
+                        size: None,
+                        sha256: None,
+                    }],
+                    0,
+                )
+                .unwrap();
+        };
+        let moved = |from: &Arc<Scout4All>, name: &str| {
+            let exported = from.export_local_archive().unwrap();
+            let id = from
+                .check_local_archive(exported.bytes)
+                .unwrap()
+                .import(name.into())
+                .unwrap();
+            from.choose_archive(Some(id)).unwrap();
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "en".into()).unwrap()
+        };
+        add(&app, &card("sd1", b"12345"));
+        let season = moved(&app, "Season");
+        assert_eq!(season.missing_videos().unwrap().len(), 1);
+        add(&season, &card("sd2", b"123456"));
+
+        let again = moved(&season, "Again");
+
+        let missing = |app: &Scout4All| {
+            let mut paths: Vec<String> = app
+                .missing_videos()
+                .unwrap()
+                .into_iter()
+                .map(|f| f.path)
+                .collect();
+            paths.sort();
+            paths
+        };
+        assert_eq!(missing(&again), ["1/GOPR0001.mp4", "GOPR0001.mp4"]);
+        // once more: the number the archive holds is skipped
+        add(&again, &card("sd3", b"1234567"));
+        let third = moved(&again, "Third");
+        assert_eq!(
+            missing(&third),
+            ["1/GOPR0001.mp4", "2/GOPR0001.mp4", "GOPR0001.mp4"]
+        );
+    }
+
+    /// A document named as no path can be (a provider of Android allows
+    /// it): the archive is exported all the same, and the file found again
+    /// by the name it was given.
+    #[test]
+    fn a_document_of_any_name_does_not_stop_the_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let documents = ["a\\b.mp4", "", "..", "c/d.mp4"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| NewVideoFile {
+                path: format!("content://provider/document/{i}"),
+                name: name.to_string(),
+                size: None,
+                sha256: None,
+            })
+            .collect();
+        app.clone()
+            .video_review(team, m, MatchSide::A, None)
+            .unwrap()
+            .add_files(documents, 0)
+            .unwrap();
+
+        let exported = app.export_local_archive().unwrap();
+        let id = app
+            .check_local_archive(exported.bytes)
+            .unwrap()
+            .import("Season".into())
+            .unwrap();
+        app.choose_archive(Some(id)).unwrap();
+        let season =
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "en".into()).unwrap();
+
+        let mut missing: Vec<(String, String)> = season
+            .missing_videos()
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.path, f.name))
+            .collect();
+        missing.sort();
+        assert_eq!(
+            missing,
+            [
+                ("1/video.mp4".to_string(), "".to_string()),
+                ("2/video.mp4".to_string(), "..".to_string()),
+                ("a_b.mp4".to_string(), "a\\b.mp4".to_string()),
+                ("c_d.mp4".to_string(), "c/d.mp4".to_string()),
+            ]
+        );
+    }
+
     #[test]
     fn the_name_of_the_file_fits_a_file_system() {
         assert_eq!(
