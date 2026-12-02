@@ -225,7 +225,7 @@ private fun ArchiveRow(
                 }
                 if (archive.open) {
                     MenuEntry(stringResource(R.string.export_local_archive), painterResource(R.drawable.ic_save), close, onExport)
-                    MenuEntry(stringResource(R.string.collect_videos), painterResource(R.drawable.ic_import), close, onCollect)
+                    MenuEntry(stringResource(R.string.collect_videos), painterResource(R.drawable.ic_collect), close, onCollect)
                     MenuEntry(stringResource(R.string.copy_videos_out), painterResource(R.drawable.ic_video), close, onCopyOut)
                     MenuEntry(stringResource(R.string.relink_archive), Icons.Filled.Search, close, onRelink)
                 } else if (archive.id != null) {
