@@ -44,9 +44,9 @@ class IdentityJobTest {
     /** Runs the job to its end (it is on a thread of its own). */
     private fun untilIdle() {
         app.identifyVideos()
-        val end = System.currentTimeMillis() + 20_000
         Thread.sleep(50)
-        while (!app.identities.idle() && System.currentTimeMillis() < end) Thread.sleep(20)
+        // 20 seconds at most, counted in waits: no reading of the time
+        repeat(1000) { if (!app.identities.idle()) Thread.sleep(20) }
         assertTrue(app.identities.idle())
     }
 
