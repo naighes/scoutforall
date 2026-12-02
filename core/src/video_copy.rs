@@ -100,10 +100,26 @@ fn safe_name(name: &str) -> String {
         "" => "video",
         n => n,
     };
-    match video::is_video(Path::new(named)) {
+    let named = match video::is_video(Path::new(named)) {
         true => named.to_string(),
         false => format!("{named}.mp4"),
+    };
+    // `CON.mp4` is reserved on Windows as `CON` is: the stem gets a `_`
+    match named.rsplit_once('.') {
+        Some((stem, extension)) if reserved(stem) => format!("{stem}_.{extension}"),
+        _ => named,
     }
+}
+
+/// A name Windows keeps for devices, whatever the case.
+fn reserved(stem: &str) -> bool {
+    let upper = stem.to_uppercase();
+    let numbered = |prefix: &str| {
+        upper
+            .strip_prefix(prefix)
+            .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    };
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
 /// `name`, then `name (2)`, `name (3)`…, before the extension.
@@ -320,6 +336,16 @@ pub fn copy_to(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_reserved_names_get_an_underscore() {
+        assert_eq!(super::safe_name("CON.mp4"), "CON_.mp4");
+        assert_eq!(super::safe_name("nul"), "nul_.mp4");
+        assert_eq!(super::safe_name("Com1.mov"), "Com1_.mov");
+        assert_eq!(super::safe_name("LPT9.mp4"), "LPT9_.mp4");
+        assert_eq!(super::safe_name("COM0.mp4"), "COM0.mp4");
+        assert_eq!(super::safe_name("console.mp4"), "console.mp4");
+    }
+
     use super::*;
 
     fn go(_: u64) -> bool {

@@ -6682,14 +6682,14 @@ impl Scout4All {
         Ok(())
     }
 
-    /// The settings, the defaults when missing: those of the user, with
-    /// those of the open archive.
     /// The `config.json` of the folder of the archive open.
     pub(crate) fn archive_settings(&self) -> Result<Map<String, Value>, MobileError> {
         let store = self.archive.as_ref().map_or(&self.store, |a| &a.store);
         self.read_map(&**store)
     }
 
+    /// The settings, the defaults when missing: those of the user, with
+    /// those of the open archive.
     fn read_config(&self) -> Result<AppConfig, MobileError> {
         match &self.archive {
             None => match self.runtime.block_on(self.store.read(CONFIG))? {
