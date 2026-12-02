@@ -152,7 +152,11 @@ fn file_name(name: &str, day: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::video::tests::imported;
+    use crate::{
+        MatchSide,
+        video::{NewVideoFile, tests::imported},
+    };
+    use scout4all_core::video::StoredProfile;
 
     /// Exported, checked and imported as a new archive; a file of a match
     /// is told apart, on both sides.
@@ -218,6 +222,97 @@ mod tests {
         let why = refused.unwrap_err().to_string();
         let said = app.language.labels().archive_not_exportable;
         assert_eq!(why, said);
+    }
+
+    /// Two files of two cards with the same name (the cameras number again
+    /// on every card), of one match: exported, they stay two files, and
+    /// each is found again from the folder of its card by its size (S1).
+    #[test]
+    fn two_files_of_the_same_name_stay_two_and_are_found_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let cards = tempfile::tempdir().unwrap();
+        let card = |n: &str, bytes: &[u8]| {
+            let folder = cards.path().join(n);
+            std::fs::create_dir_all(&folder).unwrap();
+            let path = folder.join("GOPR0001.mp4");
+            std::fs::write(&path, bytes).unwrap();
+            (folder, path.to_string_lossy().into_owned())
+        };
+        let (first, first_path) = card("sd1", b"12345");
+        let (second, second_path) = card("sd2", b"123456");
+        let new = |path: &str| NewVideoFile {
+            path: path.to_string(),
+            name: "GOPR0001.mp4".into(),
+            size: None,
+            sha256: None,
+        };
+        app.clone()
+            .video_review(team.clone(), m.clone(), MatchSide::A, None)
+            .unwrap()
+            .add_files(vec![new(&first_path), new(&second_path)], 0)
+            .unwrap();
+
+        let exported = app.export_local_archive().unwrap();
+        let id = app
+            .check_local_archive(exported.bytes)
+            .unwrap()
+            .import("Season".into())
+            .unwrap();
+        app.choose_archive(Some(id)).unwrap();
+        let season =
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "en".into()).unwrap();
+
+        // two files, both missing, of the same name
+        let missing = season.missing_videos().unwrap();
+        assert_eq!(
+            missing
+                .iter()
+                .map(|f| (f.path.as_str(), f.name.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("1/GOPR0001.mp4", "GOPR0001.mp4"),
+                ("2/GOPR0001.mp4", "GOPR0001.mp4")
+            ]
+        );
+        // each card finds its own, by its size
+        let relink = |folder: &std::path::Path| {
+            let candidates = season.video_candidates(folder).unwrap();
+            let plan = season
+                .relink_plan(season.missing_videos().unwrap(), candidates)
+                .unwrap();
+            let found: Vec<(String, String)> = plan
+                .found
+                .iter()
+                .map(|f| (f.missing.path.clone(), f.file.path.clone()))
+                .collect();
+            season.relink_videos(plan.found).unwrap();
+            found
+        };
+        assert_eq!(
+            relink(&second),
+            [("2/GOPR0001.mp4".to_string(), second_path.clone())]
+        );
+        assert_eq!(
+            relink(&first),
+            [("1/GOPR0001.mp4".to_string(), first_path.clone())]
+        );
+        assert!(season.missing_videos().unwrap().is_empty());
+        let (_, stored) = season.video(&team, &m).unwrap();
+        let StoredProfile::Profile(profile) = stored else {
+            panic!("a profile");
+        };
+        assert_eq!(
+            profile
+                .files
+                .iter()
+                .map(|f| (f.path.as_str(), f.size))
+                .collect::<Vec<_>>(),
+            [
+                (first_path.as_str(), Some(5)),
+                (second_path.as_str(), Some(6))
+            ]
+        );
     }
 
     #[test]
