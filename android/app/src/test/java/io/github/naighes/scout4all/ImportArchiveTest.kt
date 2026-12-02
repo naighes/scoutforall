@@ -19,7 +19,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.net.toUri
 import java.io.File
+import io.github.naighes.scout4all.core.CheckedArchive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -139,5 +141,46 @@ class ImportArchiveTest {
 
         rule.waitForText("This file holds a whole archive: import it from the “Archives” page")
         rule.onNodeWithText(string(R.string.import_team_title)).assertDoesNotExist()
+    }
+
+    /** Whether the handle of a checked archive was let go: then it holds no
+     * memory, and the core refuses to use it. */
+    private fun closed(checked: CheckedArchive): Boolean = try {
+        checked.`import`("Not imported")
+        false
+    } catch (_: IllegalStateException) {
+        true
+    }
+
+    /** The model, the file checked and the terms on screen: their handle. */
+    private fun checked(model: ImportArchiveModel): CheckedArchive {
+        source.writeBytes(whole())
+        model.check(app, source.toUri())
+        rule.waitFor { model.state is ImportWhole.Terms }
+        return (model.state as ImportWhole.Terms).checked
+    }
+
+    /** The database of the archive checked, as large as the archive, is let
+     * go as soon as it isn't needed: the import left, or done. A name
+     * refused keeps it, to write another. */
+    @Test
+    fun theArchiveCheckedIsLetGoWhenNotNeeded() {
+        rule.setContent {}
+        val left = ImportArchiveModel()
+        val dropped = checked(left)
+        left.cancel()
+        assertTrue(closed(dropped))
+
+        val done = ImportArchiveModel()
+        val kept = checked(done)
+        done.accept()
+        done.write(names().single())
+        done.start(app)
+        rule.waitFor { (done.state as? ImportWhole.Naming)?.refused != null }
+        done.write("Season")
+        done.start(app)
+        rule.waitFor { done.state == null }
+        assertTrue(done.imported != null)
+        assertTrue(closed(kept))
     }
 }

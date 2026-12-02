@@ -90,8 +90,10 @@ impl ArchiveImport {
     ) -> Result<ArchiveImport, String> {
         let checking = core.clone();
         let checked = on_thread(move || {
+            // the file once in memory: copied only if someone else holds it
+            let bytes = Arc::try_unwrap(bytes).unwrap_or_else(|shared| shared.to_vec());
             checking
-                .check_local_archive(bytes.to_vec())
+                .check_local_archive(bytes)
                 .map_err(|e| e.to_string())
         })?;
         Ok(ArchiveImport {

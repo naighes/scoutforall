@@ -51,7 +51,9 @@ sealed interface ImportWhole {
 /** A whole archive imported as a new one, as on the desktop: the file chosen
  * checked first, the terms of use shown again, then the name of the new
  * archive. Here, not in the saved state: an archive may be larger than it
- * allows. */
+ * allows. The archive checked holds a database as large as it in memory,
+ * which the collector of Kotlin doesn't see: it is let go ([CheckedArchive.close])
+ * as soon as the import is left, fails or is done. */
 class ImportArchiveModel : ViewModel() {
     var state by mutableStateOf<ImportWhole?>(null)
         private set
@@ -116,6 +118,7 @@ class ImportArchiveModel : ViewModel() {
             } catch (e: MobileException) {
                 refuse(e.reason)
             }
+            if (state !is ImportWhole.Naming) naming.checked.close()
         }
     }
 
@@ -124,7 +127,19 @@ class ImportArchiveModel : ViewModel() {
     }
 
     fun cancel() {
+        held()?.close()
         state = null
+    }
+
+    override fun onCleared() {
+        held()?.close()
+    }
+
+    /** The archive checked, while it waits for the terms or a name. */
+    private fun held(): CheckedArchive? = when (val s = state) {
+        is ImportWhole.Terms -> s.checked
+        is ImportWhole.Naming -> s.checked
+        else -> null
     }
 }
 
