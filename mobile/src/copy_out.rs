@@ -85,13 +85,21 @@ impl Scout4All {
         if needed > left {
             return Err(CopyError::NoSpace { needed, free: left });
         }
+        let uses = self.video_uses();
         let mut done = CopiedOut::default();
         for (file, one) in files.into_iter().enumerate() {
             let source = Path::new(&one.source);
             match video_copy::copy_to(folder, source, &one.name, free(), &mut |bytes| {
                 proceed(CollectProgress { file, bytes })
             }) {
-                Ok(name) => done.copied.push((one, name)),
+                Ok((name, content)) => {
+                    // what the file in the archive is, read to copy it: only a help to find
+                    // it again, so a failure to keep it doesn't undo the copy
+                    let _ = uses
+                        .as_ref()
+                        .map(|uses| self.identify_file(uses, &one.path, &content));
+                    done.copied.push((one, name));
+                }
                 Err(CopyError::Cancelled) => {
                     done.cancelled = true;
                     break;
@@ -106,7 +114,11 @@ impl Scout4All {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MatchSide, video::NewVideoFile, video::tests::imported};
+    use crate::{
+        MatchSide,
+        video::NewVideoFile,
+        video::tests::{identities, imported},
+    };
 
     /// Only the files in the archive, copied under their names: found again
     /// in the folder by an archive that has lost them.
@@ -114,12 +126,14 @@ mod tests {
     fn the_videos_of_the_archive_copied_out_and_found_again() {
         let dir = tempfile::tempdir().unwrap();
         let (app, team, m) = imported(&dir);
+        let (team_id, match_id) = (team.clone(), m.clone());
         let held = app.archive_folder().join(".videos");
         std::fs::create_dir_all(&held).unwrap();
         std::fs::write(held.join("in.mp4"), b"inside").unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         std::fs::write(elsewhere.path().join("out.mp4"), b"outside").unwrap();
         let files = [held.join("in.mp4"), elsewhere.path().join("out.mp4")].map(|p| NewVideoFile {
+            sha256: None,
             size: None,
             path: p.display().to_string(),
             name: "named by the user.mp4".into(),
@@ -148,6 +162,21 @@ mod tests {
         let names: Vec<&str> = done.copied.iter().map(|(_, n)| n.as_str()).collect();
         assert_eq!(names, ["in.mp4"]);
         assert!(held.join("in.mp4").is_file());
+        // read to copy it: what the file in the archive is, kept
+        let size_of = |path: &str| {
+            identities(&app, &team_id, &match_id)
+                .into_iter()
+                .find(|(p, ..)| p.ends_with(path))
+                .map(|(_, size, digest)| (size, digest))
+        };
+        assert_eq!(
+            size_of("in.mp4"),
+            Some((
+                Some(6),
+                Some("106b086224a4d945eae25f7be3805a931a873270326dd868b0e41f71ee9fff72".into())
+            ))
+        );
+        assert_eq!(size_of("out.mp4"), Some((None, None)));
 
         std::fs::remove_file(held.join("in.mp4")).unwrap();
         let missing = app.missing_videos().unwrap();

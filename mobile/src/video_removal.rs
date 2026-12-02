@@ -165,6 +165,7 @@ mod tests {
         let files = paths
             .iter()
             .map(|p| NewVideoFile {
+                sha256: None,
                 size: None,
                 path: p.to_string(),
                 name: file_name(p),
@@ -271,7 +272,9 @@ mod tests {
 
         // the same file twice, as two copies of the same video: one of
         // them goes, the file stays to the match
-        review.use_copy(external, ".videos/a.mp4".into()).unwrap();
+        review
+            .use_copy(external, ".videos/a.mp4".into(), None, None)
+            .unwrap();
         assert_eq!(review.removable_file(0).unwrap(), None);
         assert_eq!(review.removable_file(1).unwrap(), None);
     }

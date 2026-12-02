@@ -5,7 +5,7 @@
 
 use {
     crate::live::space,
-    scout4all_core::video_copy::CopyError,
+    scout4all_core::video_copy::{Content, CopyError},
     scout4all_mobile::Scout4All,
     serde::{Deserialize, Serialize},
     std::{
@@ -57,7 +57,7 @@ struct State {
     percent: u8,
     /// once over: for each file tried, the path to save or why not; the
     /// ones after a cancel left out
-    done: Option<Vec<Result<String, CopyError>>>,
+    done: Option<Vec<Result<(String, Content), CopyError>>>,
 }
 
 /// How far the copy of a file is, from the passes over it (`proceed` of
@@ -115,7 +115,7 @@ impl Job {
     }
 
     /// What was copied, once over; only once.
-    pub fn done(&self) -> Option<Vec<Result<String, CopyError>>> {
+    pub fn done(&self) -> Option<Vec<Result<(String, Content), CopyError>>> {
         self.state.lock().ok().and_then(|mut s| s.done.take())
     }
 
@@ -136,7 +136,7 @@ fn copy_all(
     files: &[Wanted],
     state: &Mutex<State>,
     cancel: &AtomicBool,
-) -> Vec<Result<String, CopyError>> {
+) -> Vec<Result<(String, Content), CopyError>> {
     let mut done = vec![];
     for (file, wanted) in files.iter().enumerate() {
         let size = fs::metadata(&wanted.source).map_or(0, |m| m.len());

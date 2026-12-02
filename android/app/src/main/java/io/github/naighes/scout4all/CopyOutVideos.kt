@@ -137,7 +137,7 @@ private class Folder(private val app: Scout4AllApplication, private val tree: Ur
 
     /** `file` there, under the name returned: the one of the same content
      * kept, a different one left as it is. */
-    fun take(file: VideoToCollect, stop: () -> Boolean, progress: (Int) -> Unit): String {
+    fun take(file: VideoToCollect, stop: () -> Boolean, progress: (Int) -> Unit): Pair<String, Content> {
         val size = file.size?.toLong() ?: 0L
         val there = files()
         val taken = mutableListOf<String>()
@@ -147,7 +147,7 @@ private class Folder(private val app: Scout4AllApplication, private val tree: Ur
             val same = there.firstOrNull { it.name == name } ?: break
             if (sizeOf(app, same.uri.toString()) == size) {
                 val read = original ?: read(file.source, stop).also { original = it }
-                if (read(same.uri.toString(), stop) == read) return name
+                if (read(same.uri.toString(), stop) == read) return name to read
             }
             taken += name
             name = videoCopyName(file.name, taken)
@@ -158,7 +158,7 @@ private class Folder(private val app: Scout4AllApplication, private val tree: Ur
     private fun read(source: String, stop: () -> Boolean): Content =
         open(app, source).use { from -> pour(from, null) { !stop() } }
 
-    private fun write(source: String, name: String, size: Long, stop: () -> Boolean, progress: (Int) -> Unit): String {
+    private fun write(source: String, name: String, size: Long, stop: () -> Boolean, progress: (Int) -> Unit): Pair<String, Content> {
         var part = DocumentsContract.createDocument(resolver, root, ANY_TYPE, name + PART)
             ?: throw IOException(name)
         try {
@@ -175,7 +175,7 @@ private class Folder(private val app: Scout4AllApplication, private val tree: Ur
             if (read(part.toString(), stop) != original) throw Mismatch()
             part = DocumentsContract.renameDocument(resolver, part, name) ?: throw IOException(name)
             // the folder may name it its own way
-            return displayName(app, part)
+            return displayName(app, part) to original
         } catch (e: Exception) {
             // gone, or to leave: what stays is cleaned the next time
             runCatching { DocumentsContract.deleteDocument(resolver, part) }
@@ -249,9 +249,12 @@ class CopyOutModel : ViewModel() {
             for ((i, file) in found.withIndex()) {
                 state = CopyOut.Running(CopyProgress(i, found.size, 0))
                 try {
-                    val name = withContext(Dispatchers.IO) {
+                    val (name, content) = withContext(Dispatchers.IO) {
                         folder.take(file, { stop }) { state = CopyOut.Running(CopyProgress(i, found.size, it)) }
                     }
+                    // what the file in the archive is, read to copy it: a help to find it again,
+                    // so a failure to keep it doesn't undo the copy
+                    runCatching { app.core { it.saveVideoIdentity(file.path, content.size.toULong(), content.digest) } }
                     copied++
                     if (name != file.name) renamed += file.name to name
                 } catch (_: CopyStopped) {

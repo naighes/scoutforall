@@ -543,7 +543,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                     val wanted = new.filter { it.path !in there }.map { Wanted(it.path, it.name) }
                     val done = copyAll(wanted) ?: return@launch
                     val copied = done.mapNotNull { (file, result) ->
-                        (result as? Copied.Done)?.let { file to NewVideoFile(it.path, file.name, new.firstOrNull { n -> n.path == file.source }?.size) }
+                        (result as? Copied.Done)?.let { file to NewVideoFile(it.path, file.name, it.size.toULong(), it.digest) }
                     }
                     // two of the same content: one copy, added once
                     add(copied.map { it.second }.distinctBy { it.path }, copied.map { it.first })
@@ -566,12 +566,12 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
             val done = copyAll(wanted.map { it.first }) ?: return@launch
             val copies = done.mapNotNull { (file, result) ->
                 (result as? Copied.Done)?.let { copy ->
-                    Triple(wanted.first { it.first == file }.second, copy.path, file.name)
+                    Triple(wanted.first { it.first == file }.second, copy, file.name)
                 }
             }
             if (copies.isNotEmpty()) {
                 try {
-                    app.onCore { copies.forEach { (path, copy, _) -> r.useCopy(path, copy) } }
+                    app.onCore { copies.forEach { (path, copy, _) -> r.useCopy(path, copy.path, copy.size.toULong(), copy.digest) } }
                     val at = position
                     loadFiles()
                     seek(at)

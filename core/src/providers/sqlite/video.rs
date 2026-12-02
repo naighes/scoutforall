@@ -23,6 +23,7 @@ use crate::{
     errors::{AppError, IOError},
     providers::sqlite::{Database, matches::match_uuid, not_found, rows::set_rows, sqlite},
     video::{Repoint, StoredProfile, VideoProfile, VideoProfiles, VideoUse},
+    video_copy::Content,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, Utc};
@@ -85,8 +86,19 @@ impl VideoProfiles for SqliteVideoProfiles {
                     )
                     .map(|_| ())
                     .map_err(sqlite)
-                })
+                })?;
+                one.content
+                    .as_ref()
+                    .map_or(Ok(()), |content| fill_identity(tx, &one.to, content))
             })
+        })
+    }
+
+    async fn identify(&self, paths: &[String], content: &Content) -> Result<(), AppError> {
+        self.0.write(|tx| {
+            paths
+                .iter()
+                .try_for_each(|path| fill_identity(tx, path, content))
         })
     }
 
@@ -208,6 +220,21 @@ pub(crate) fn forget_video(tx: &Transaction, match_id: Uuid) -> Result<(), AppEr
     )
     .and_then(|_| tx.execute("DELETE FROM match_video_files WHERE match_id = ?1", [id]))
     .and_then(|_| tx.execute("DELETE FROM match_videos WHERE match_id = ?1", [id]))
+    .map(|_| ())
+    .map_err(sqlite)
+}
+
+/// What the files saved as `path` are, for the ones that don't know it: a
+/// file of another size or with another digest is another file, left as it
+/// is.
+fn fill_identity(tx: &Transaction, path: &str, content: &Content) -> Result<(), AppError> {
+    let size =
+        i64::try_from(content.size).map_err(|e| AppError::IO(IOError::Msg(e.to_string())))?;
+    tx.execute(
+        "UPDATE match_video_files SET size = coalesce(size, ?2), sha256 = coalesce(sha256, ?3)
+         WHERE path = ?1 AND (size IS NULL OR size = ?2) AND (sha256 IS NULL OR sha256 = ?3)",
+        params![path, size, content.digest],
+    )
     .map(|_| ())
     .map_err(sqlite)
 }

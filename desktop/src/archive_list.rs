@@ -1335,6 +1335,7 @@ mod tests {
         let files = paths
             .iter()
             .map(|p| NewVideoFile {
+                sha256: None,
                 size: None,
                 path: p.display().to_string(),
                 name: p

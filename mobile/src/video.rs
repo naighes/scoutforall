@@ -80,6 +80,9 @@ pub struct NewVideoFile {
     /// of the same name
     #[uniffi(default = None)]
     pub size: Option<u64>,
+    /// its SHA-256, in lowercase hexadecimal, when a copy read it already
+    #[uniffi(default = None)]
+    pub sha256: Option<String>,
 }
 
 /// A file of the video, in the order played.
@@ -101,6 +104,10 @@ pub struct VideoFileRow {
     pub start: Option<String>,
     /// once read by the player
     pub duration_ms: Option<u64>,
+    /// how many bytes it has, when known
+    pub size: Option<u64>,
+    /// its SHA-256, in lowercase hexadecimal, when known
+    pub sha256: Option<String>,
 }
 
 /// A match of the archive using a file of a video.
@@ -484,14 +491,15 @@ impl Scout4All {
 
 impl Scout4All {
     /// Copies the file `source` into the archive, for the apps written in
-    /// Rust: the path to save (`video_copy::copy`).
+    /// Rust: the path to save, with what the original is
+    /// (`video_copy::copy`).
     pub fn copy_video(
         &self,
         source: &Path,
         name: &str,
         free: u64,
         proceed: &mut dyn FnMut(u64) -> bool,
-    ) -> Result<String, CopyError> {
+    ) -> Result<(String, Content), CopyError> {
         video_copy::copy(self.archive_folder(), source, name, free, proceed)
     }
 
@@ -510,6 +518,7 @@ impl Scout4All {
                 // a name that isn't text couldn't be saved
                 path.to_str()?;
                 Some(NewVideoFile {
+                    sha256: None,
                     name: path.file_name()?.to_str()?.to_string(),
                     size: path.metadata().ok().map(|m| m.len()),
                     path: video::stored_path(archive, &path),
@@ -659,6 +668,8 @@ impl VideoReview {
                 named: f.name.is_some(),
                 start: f.start.map(|t| t.format("%H:%M:%S").to_string()),
                 duration_ms: st.durations.get(i).copied(),
+                size: f.size,
+                sha256: f.sha256.clone(),
             })
             .collect()
     }
@@ -722,7 +733,7 @@ impl VideoReview {
                 name: Some(f.name.clone()),
                 start: video::start_from_name(Path::new(&f.name), offset),
                 size: f.size,
-                ..Default::default()
+                sha256: f.sha256.clone(),
             })
             .collect();
         let files = video::in_order([profile.files.clone(), fresh].concat());
@@ -732,8 +743,15 @@ impl VideoReview {
     }
 
     /// The file saved as `path` is the copy saved as `copy` from now on:
-    /// the same video, where it was and with what is known of it.
-    pub fn use_copy(&self, path: String, copy: String) -> Result<(), MobileError> {
+    /// the same video, where it was and with what is known of it, and what
+    /// the copy told of it (`size`, `sha256`) where it wasn't.
+    pub fn use_copy(
+        &self,
+        path: String,
+        copy: String,
+        size: Option<u64>,
+        sha256: Option<String>,
+    ) -> Result<(), MobileError> {
         let mut st = self.state();
         let Some(profile) = st.profile.clone() else {
             return Ok(());
@@ -744,6 +762,8 @@ impl VideoReview {
             .map(|f| match f.path == path {
                 true => VideoFile {
                     path: copy.clone(),
+                    size: f.size.or(size),
+                    sha256: f.sha256.clone().or_else(|| sha256.clone()),
                     ..f.clone()
                 },
                 false => f.clone(),
@@ -1586,6 +1606,23 @@ pub(crate) mod tests {
             .into_bytes()
     }
 
+    /// What the match saved of its files: the path, the size and the SHA-256.
+    pub(crate) fn identities(
+        app: &Arc<Scout4All>,
+        team: &str,
+        m: &str,
+    ) -> Vec<(String, Option<u64>, Option<String>)> {
+        let (_, stored) = app.video(team, m).unwrap();
+        let StoredProfile::Profile(profile) = stored else {
+            panic!("a profile");
+        };
+        profile
+            .files
+            .into_iter()
+            .map(|f| (f.path, f.size, f.sha256))
+            .collect()
+    }
+
     /// The match of the fixture imported, its team and its id.
     pub(crate) fn imported(dir: &tempfile::TempDir) -> (Arc<Scout4All>, String, String) {
         let app =
@@ -1606,6 +1643,7 @@ pub(crate) mod tests {
 
     fn file(path: &str) -> NewVideoFile {
         NewVideoFile {
+            sha256: None,
             size: None,
             path: format!("content://docs/document/{path}"),
             name: path.to_string(),
@@ -1681,6 +1719,7 @@ pub(crate) mod tests {
 
         let review = app.video_review(team, m, MatchSide::A, None).unwrap();
         let unknown = NewVideoFile {
+            sha256: None,
             size: None,
             path: "/elsewhere/b.mp4".into(),
             name: "b.mp4".into(),
@@ -1707,6 +1746,7 @@ pub(crate) mod tests {
         let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let at = |dir: &tempfile::TempDir, name: &str| dir.path().join(name).display().to_string();
         let added = |name: &str| NewVideoFile {
+            sha256: None,
             size: None,
             path: at(&old, name),
             name: name.to_string(),
@@ -1780,6 +1820,7 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let there = |path: &str, name: &str| NewVideoFile {
+            sha256: None,
             size: None,
             path: path.to_string(),
             name: name.to_string(),
@@ -1863,6 +1904,7 @@ pub(crate) mod tests {
         };
         let told = |name: &str| {
             vec![NewVideoFile {
+                sha256: None,
                 size: None,
                 path: document.to_string(),
                 name: name.to_string(),
@@ -1895,6 +1937,7 @@ pub(crate) mod tests {
             "/videos/b.mp4"
         };
         let new = |path: &str| NewVideoFile {
+            sha256: None,
             size: None,
             path: path.to_string(),
             name: file_name(path),
@@ -1946,6 +1989,7 @@ pub(crate) mod tests {
     fn a_file_of_the_video_copied_into_the_archive() {
         let dir = tempfile::tempdir().unwrap();
         let (app, team, m) = imported(&dir);
+        let (team_id, match_id) = (team.clone(), m.clone());
         let review = app
             .clone()
             .video_review(team, m, MatchSide::A, None)
@@ -1956,6 +2000,7 @@ pub(crate) mod tests {
         review
             .add_files(
                 vec![NewVideoFile {
+                    sha256: None,
                     size: None,
                     path: path.clone(),
                     name: file_name(&path),
@@ -1984,15 +2029,31 @@ pub(crate) mod tests {
                 .unwrap(),
             Some(copy.clone())
         );
-        assert_eq!(
-            app.copy_video(&source, &name, 0, &mut |_| true).unwrap(),
-            copy
-        );
-        review.use_copy(path, copy.clone()).unwrap();
+        // the copy tells what the original is
+        let (again, content) = app.copy_video(&source, &name, 0, &mut |_| true).unwrap();
+        assert_eq!(again, copy);
+        assert_eq!(content.size, 5);
+        assert_eq!(content.digest, digest.to_lowercase());
+        review
+            .use_copy(
+                path,
+                copy.clone(),
+                Some(content.size),
+                Some(content.digest.clone()),
+            )
+            .unwrap();
         let after = review.files().remove(0);
         assert_eq!(
             (after.path, after.in_archive, after.name, after.start),
-            (copy, true, before.name, before.start)
+            (copy.clone(), true, before.name, before.start)
+        );
+        let (_, stored) = app.video(&team_id, &match_id).unwrap();
+        let StoredProfile::Profile(profile) = stored else {
+            panic!("a profile");
+        };
+        assert_eq!(
+            (profile.files[0].size, profile.files[0].sha256.clone()),
+            (Some(5), Some(content.digest))
         );
         assert!(source.exists());
     }

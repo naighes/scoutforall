@@ -133,7 +133,17 @@ class CopyOutVideosTest {
         val team = saveNationalTeam()
         val match = startFirstSet(team)
         core { it.videoReview(team, match, MatchSide.A, null).addFiles(listOf(NewVideoFile(held.path, VIDEO)), 7200) }
+        inMatch = team to match
         return held
+    }
+
+    private var inMatch: Pair<String, String>? = null
+
+    private fun identity(): Pair<ULong?, String?> {
+        val (team, match) = inMatch!!
+        var found: Pair<ULong?, String?>? = null
+        core { c -> found = c.videoReview(team, match, MatchSide.A, null).files().map { it.size to it.sha256 }.single() }
+        return found!!
     }
 
     private fun copied() = WritableFolderTest.folder.list().orEmpty().sorted()
@@ -157,6 +167,8 @@ class CopyOutVideosTest {
         assertEquals(listOf(VIDEO), copied())
         assertEquals("a video", File(WritableFolderTest.folder, VIDEO).readText())
         assertEquals("a video", held.readText())
+        // read to copy it: what the file in the archive is, kept
+        assertEquals(7UL to "3dbe53a2de431feaea25139a6ea5eb705629d3fb419181298046d78d55acb055", identity())
         touch(R.string.close)
 
         run()

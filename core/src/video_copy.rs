@@ -294,31 +294,33 @@ fn verified(
 /// Copies `source` into the archive: the path to save. `free` bytes are
 /// left on the disk; `proceed` is told how many bytes of the current pass
 /// (reading, copying, verifying) are done, and cancels answering false.
+/// With what the original is, read to copy it.
 pub fn copy(
     archive_folder: &Path,
     source: &Path,
     name: &str,
     free: u64,
     proceed: &mut dyn FnMut(u64) -> bool,
-) -> Result<String, CopyError> {
-    copy_to(&videos_folder(archive_folder), source, name, free, proceed).map(|n| stored(&n))
+) -> Result<(String, Content), CopyError> {
+    copy_to(&videos_folder(archive_folder), source, name, free, proceed)
+        .map(|(n, content)| (stored(&n), content))
 }
 
 /// Copies `source` into `folder`, out of the archive, under `name`: the name
 /// it has there, another when a different file has it already (`copy`
-/// otherwise).
+/// otherwise). With what the original is.
 pub fn copy_to(
     folder: &Path,
     source: &Path,
     name: &str,
     free: u64,
     proceed: &mut dyn FnMut(u64) -> bool,
-) -> Result<String, CopyError> {
+) -> Result<(String, Content), CopyError> {
     let size = fs::metadata(source)?.len();
     if any_of_size(folder, name, size) {
         let content = content_of(source, proceed)?;
         if let Some(there) = same_in(folder, name, &content, proceed)? {
-            return Ok(there);
+            return Ok((there, content));
         }
     }
     let part = start_in(folder, name, size, free)?;
@@ -326,7 +328,9 @@ pub fn copy_to(
         .map_err(CopyError::from)
         .and_then(|file| pour(File::open(source)?, file, proceed));
     match written {
-        Ok(original) => finish_in(folder, &part, name, &original, proceed),
+        Ok(original) => {
+            finish_in(folder, &part, name, &original, proceed).map(|name| (name, original))
+        }
         Err(e) => {
             let _ = fs::remove_file(&part);
             Err(e)
@@ -380,12 +384,18 @@ mod tests {
         let one = original(dir.path(), "one", "a.mp4", b"first");
         let same = original(dir.path(), "same", "a.mp4", b"first");
         let other = original(dir.path(), "other", "a.mp4", b"other");
-        let copy_of = |source: &Path, free| copy(&archive, source, "a.mp4", free, &mut go);
+        let copy_of = |source: &Path, free| {
+            copy(&archive, source, "a.mp4", free, &mut go).map(|(path, _)| path)
+        };
         assert_eq!(copy_of(&one, 5).unwrap(), ".videos/a.mp4");
         // no room needed for what is there
         assert_eq!(copy_of(&same, 0).unwrap(), ".videos/a.mp4");
         assert_eq!(copy_of(&other, 5).unwrap(), ".videos/a (2).mp4");
         assert_eq!(copy_of(&other, 0).unwrap(), ".videos/a (2).mp4");
+        // the original told by the copy, made or there already
+        let told = |source: &Path, free| copy(&archive, source, "a.mp4", free, &mut go).unwrap().1;
+        assert_eq!(told(&one, 0), content_of(&one, &mut go).unwrap());
+        assert_eq!(told(&other, 0), content_of(&other, &mut go).unwrap());
         assert_eq!(held(&archive), ["a (2).mp4", "a.mp4"]);
         assert_eq!(fs::read(archive.join(".videos/a.mp4")).unwrap(), b"first");
         assert_eq!(fs::read(&one).unwrap(), b"first");
@@ -467,13 +477,16 @@ mod tests {
             names
         };
 
-        assert_eq!(to(&one, 5).unwrap(), "a.mp4");
-        assert_eq!(to(&one, 0).unwrap(), "a.mp4");
+        // what the original is, whether it was copied or there already
+        let (name, content) = to(&one, 5).unwrap();
+        assert_eq!(name, "a.mp4");
+        assert_eq!(content.size, 5);
+        assert_eq!(to(&one, 0).unwrap(), ("a.mp4".to_string(), content));
         assert!(matches!(to(&other, 4), Err(CopyError::NoSpace { .. })));
         let cancelled = copy_to(&folder, &other, "a.mp4", 5, &mut |_| false);
         assert!(matches!(cancelled, Err(CopyError::Cancelled)));
         assert_eq!(listed(), ["a.mp4"]);
-        assert_eq!(to(&other, 5).unwrap(), "a (2).mp4");
+        assert_eq!(to(&other, 5).unwrap().0, "a (2).mp4");
         assert_eq!(fs::read(folder.join("a.mp4")).unwrap(), b"first");
         assert_eq!(listed(), ["a (2).mp4", "a.mp4"]);
     }

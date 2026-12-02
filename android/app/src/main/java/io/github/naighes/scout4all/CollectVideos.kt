@@ -115,7 +115,7 @@ class CollectModel : ViewModel() {
         val result = copyIntoArchive(app, Wanted(file.source, file.name), { stop }, progress)
         if (result !is Copied.Done) return result
         return try {
-            app.core { it.repointVideo(file.path, result.path, file.name) }
+            app.core { it.repointVideo(file.path, result.path, file.name, result.size.toULong(), result.digest) }
             result
         } catch (e: MobileException) {
             Copied.Failed(e.reason)

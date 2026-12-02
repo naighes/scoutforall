@@ -113,6 +113,10 @@ class VideoCopyTest {
         rule.waitForText(string(R.string.video_copied_originals, NAME))
         assertEquals(listOf(".videos/$NAME"), saved(team, match))
         assertEquals("a video", DocumentsOfTest.file.readText())
+        // the copy told what the original is
+        var identity: Pair<ULong?, String?>? = null
+        core { c -> identity = c.videoReview(team, match, MatchSide.A, null).files().map { it.size to it.sha256 }.single() }
+        assertEquals(7UL to "3dbe53a2de431feaea25139a6ea5eb705629d3fb419181298046d78d55acb055", identity)
     }
 
     /** Without room nothing starts, and nothing is added. */

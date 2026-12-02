@@ -24,7 +24,10 @@
 //! event, a correction (`with_time`): the anchor moves by tying the video to
 //! an event at a moment of it, or by shifting it.
 
-use crate::{domain::Side, errors::AppError, shapes::r#match::MatchEntry, storage::layout};
+use crate::{
+    domain::Side, errors::AppError, shapes::r#match::MatchEntry, storage::layout,
+    video_copy::Content,
+};
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use regex::Regex;
@@ -342,6 +345,9 @@ pub struct Repoint {
     pub from: Vec<String>,
     pub to: String,
     pub name: String,
+    /// What the file at `to` is, when the copy told it: kept by the files
+    /// there that don't know it yet.
+    pub content: Option<Content>,
 }
 
 /// Where the profiles of the videos of the matches are kept.
@@ -358,6 +364,11 @@ pub trait VideoProfiles: Send + Sync {
     /// them: the files saved as one of its `from` are the one saved as
     /// its `to` from now on; `name` kept by the ones without.
     async fn repoint_all(&self, all: &[Repoint]) -> Result<(), AppError>;
+
+    /// What the files saved as one of `paths` are, known from reading
+    /// them: kept by the ones that don't know it yet. A file of another
+    /// size, or with another digest, is another file: left as it is.
+    async fn identify(&self, paths: &[String], content: &Content) -> Result<(), AppError>;
 
     /// Saves the profile of the match of team A `team_id`.
     async fn write(

@@ -129,7 +129,7 @@ impl Scout4All {
         let uses = self.video_uses()?;
         let all: Vec<Repoint> = found
             .into_iter()
-            .map(|one| self.repoint_of(&uses, one.missing.path, one.file.path, one.file.name))
+            .map(|one| self.repoint_of(&uses, one.missing.path, one.file.path, one.file.name, None))
             .collect();
         self.repoint_all(&all)
     }
@@ -143,6 +143,7 @@ mod tests {
 
     fn named(path: &std::path::Path) -> NewVideoFile {
         NewVideoFile {
+            sha256: None,
             size: None,
             path: path.display().to_string(),
             name: file_name(&path.display().to_string()),
@@ -237,6 +238,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (app, team, m) = imported(&dir);
         let document = |name: &str| NewVideoFile {
+            sha256: None,
             size: None,
             path: format!("content://docs/document/{name}"),
             name: "a.mp4".into(),

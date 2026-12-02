@@ -37,6 +37,7 @@ mod tests {
             Anchor, Correction, EventRef, Repoint, StoredProfile, VideoFile, VideoProfile,
             VideoProfiles, anchor_on,
         },
+        video_copy::Content,
     };
     use chrono::{DateTime, Duration, FixedOffset, Utc};
     use uuid::Uuid;
@@ -627,6 +628,7 @@ mod tests {
             from: vec![from.into()],
             to: to.into(),
             name: "moved.mp4".into(),
+            content: None,
         }
     }
 
@@ -659,6 +661,71 @@ mod tests {
                 ("/new/b.mp4", Some("parte 2 del pomeriggio.mp4"))
             ]
         );
+    }
+
+    /// What a copy read of the file is kept by the files that don't know
+    /// it; a file of another size or digest is another file, left as it is.
+    #[tokio::test]
+    async fn the_identity_found_is_kept_only_by_the_same_file() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        let content = |size, digest: &str| Content {
+            size,
+            digest: digest.into(),
+        };
+        let found = "b".repeat(64);
+        let with = |from: &str, to: &str, content| Repoint {
+            content: Some(content),
+            ..repoint(from, to)
+        };
+        p.videos
+            .repoint_all(&[
+                with(
+                    "/Volumes/camera/parte 2.mp4",
+                    "/new/b.mp4",
+                    content(42, &found),
+                ),
+                with(
+                    "videos/20251108 182500.mp4",
+                    "/new/a.mp4",
+                    content(7, &found),
+                ),
+            ])
+            .await
+            .unwrap();
+        let identities = || async {
+            let StoredProfile::Profile(stored) = read(&p, &team, &m).await else {
+                panic!("no profile");
+            };
+            stored
+                .files
+                .into_iter()
+                .map(|f| (f.path, f.size, f.sha256))
+                .collect::<Vec<_>>()
+        };
+        let expected = [
+            (
+                "/new/a.mp4".to_string(),
+                Some(1_234_567_890_123),
+                Some(DIGEST.to_string()),
+            ),
+            ("/new/b.mp4".to_string(), Some(42), Some(found.clone())),
+        ];
+        assert_eq!(identities().await, expected);
+
+        // of another size: not this file
+        p.videos
+            .identify(&["/new/b.mp4".into()], &content(43, &"c".repeat(64)))
+            .await
+            .unwrap();
+        // the same size, another digest: not this file either
+        p.videos
+            .identify(&["/new/b.mp4".into()], &content(42, &"c".repeat(64)))
+            .await
+            .unwrap();
+        assert_eq!(identities().await, expected);
     }
 
     /// A file that can't be moved leaves the ones before it as they were.

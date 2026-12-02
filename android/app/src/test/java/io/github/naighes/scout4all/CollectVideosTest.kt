@@ -55,6 +55,12 @@ class CollectVideosTest {
         return paths
     }
 
+    private fun identities(team: String, match: String): List<Pair<ULong?, String?>> {
+        var found = emptyList<Pair<ULong?, String?>>()
+        core { c -> found = c.videoReview(team, match, MatchSide.A, null).files().map { it.size to it.sha256 } }
+        return found
+    }
+
     private fun said(text: String) = rule.waitFor {
         rule.onAllNodes(androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
@@ -78,6 +84,8 @@ class CollectVideosTest {
         said("gone.mp4 — ")
         assertEquals(listOf(".videos/$NAME", gone), saved(team, match))
         assertEquals("a video", DocumentsOfTest.file.readText())
+        // the copy told what the original is; the one not found, nothing
+        assertEquals(listOf<Pair<ULong?, String?>>(7UL to "3dbe53a2de431feaea25139a6ea5eb705629d3fb419181298046d78d55acb055", null to null), identities(team, match))
     }
 
     /** Without room nothing can start. */

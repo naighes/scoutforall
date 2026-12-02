@@ -1824,6 +1824,7 @@ mod tests {
             let id = core.save_match(team_id.clone(), None, m).unwrap();
             let files = [&held, &external]
                 .map(|p| scout4all_mobile::video::NewVideoFile {
+                    sha256: None,
                     size: None,
                     path: p.display().to_string(),
                     name: p.file_name().unwrap().to_string_lossy().into_owned(),

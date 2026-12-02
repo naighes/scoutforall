@@ -48,7 +48,7 @@ use {
             self, Anchor, AnchorSource, EventRef, StoredProfile, TimeEffect, VideoFile,
             VideoProfile,
         },
-        video_copy::CopyError,
+        video_copy::{Content, CopyError},
     },
     scout4all_keys::{BACK_KEY, KeyCombination, key},
     scout4all_mobile::{
@@ -1793,9 +1793,15 @@ impl VideoScreen {
                     let file = match copy {
                         false => Some(file),
                         true => match done.next() {
-                            Some(Ok(path)) => {
+                            Some(Ok((path, content))) => {
                                 originals.push(file.path.clone());
-                                Some(VideoFile { path, ..file })
+                                // what the original is, read to copy it
+                                Some(VideoFile {
+                                    path,
+                                    size: Some(content.size),
+                                    sha256: Some(content.digest),
+                                    ..file
+                                })
                             }
                             Some(Err(e)) => {
                                 not_copied.push((files::name(&file), e));
@@ -1815,7 +1821,7 @@ impl VideoScreen {
                 let mut copies = vec![];
                 for file in replaced {
                     match done.next() {
-                        Some(Ok(path)) => copies.push((file, path)),
+                        Some(Ok((path, content))) => copies.push((file, path, content)),
                         Some(Err(e)) => not_copied.push((files::name(&file), e)),
                         None => {}
                     }
@@ -1861,7 +1867,7 @@ impl VideoScreen {
 
     /// The files of the match pointing to their copies from now on: the
     /// same videos, so the player goes on where it is.
-    fn replace(&mut self, copies: &[(VideoFile, String)]) {
+    fn replace(&mut self, copies: &[(VideoFile, String, Content)]) {
         self.told.clear();
         let Some(profile) = &self.profile else {
             return;
@@ -1873,10 +1879,13 @@ impl VideoScreen {
             .files
             .iter()
             .map(
-                |f| match copies.iter().find(|(old, _)| old.path == f.path) {
-                    Some((_, copy)) => VideoFile {
+                |f| match copies.iter().find(|(old, ..)| old.path == f.path) {
+                    Some((_, copy, content)) => VideoFile {
                         name: Some(files::name(f)),
                         path: copy.clone(),
+                        // the same video: what is known of it kept, what the copy read otherwise
+                        size: f.size.or(Some(content.size)),
+                        sha256: f.sha256.clone().or_else(|| Some(content.digest.clone())),
                         ..f.clone()
                     },
                     None => f.clone(),
@@ -1894,7 +1903,7 @@ impl VideoScreen {
             Ok(()) => {
                 self.profile = Some(profile);
                 let archive = self.core.archive_folder();
-                let originals = copies.iter().map(|(old, _)| {
+                let originals = copies.iter().map(|(old, ..)| {
                     video::resolved_path(archive, &old.path)
                         .display()
                         .to_string()
@@ -3759,6 +3768,20 @@ pub(crate) mod screen_tests {
         assert_eq!(
             std::fs::read(dir.path().join(".videos/gara.mp4")).unwrap(),
             b"video"
+        );
+        // the copy told what the original is
+        let copy = screen
+            .files()
+            .into_iter()
+            .find(|f| f.path == ".videos/gara.mp4");
+        assert_eq!(
+            copy.map(|f| (f.size, f.sha256)),
+            Some((
+                Some(5),
+                Some(
+                    "0cab1c9617404faf2b24e221e189ca5945813e14d3f766345b09ca13bbe28ffc".to_string()
+                )
+            ))
         );
         assert!(original.exists());
         assert!(screen.told.is_empty() && screen.failed.is_none());

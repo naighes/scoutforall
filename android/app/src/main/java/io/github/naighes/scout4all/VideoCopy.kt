@@ -20,8 +20,8 @@ data class Wanted(val source: String, val name: String)
 
 /** What the copies of a file came to. */
 sealed interface Copied {
-    /** the path to save */
-    data class Done(val path: String) : Copied
+    /** the path to save, and what the original is (read to copy it) */
+    data class Done(val path: String, val size: Long, val digest: String) : Copied
 
     /** why not, in the words of the system; none: the copy read back isn't
      * the original */
@@ -119,11 +119,9 @@ internal suspend fun copyIntoArchive(
     val there = size?.takeIf { app.core { c -> c.videoMayReuse(wanted.name, it.toULong()) } }?.let {
         val content = withContext(Dispatchers.IO) { open(app, wanted.source).use { from -> pour(from, null) { !stop() } } }
         app.core { c -> c.reusableVideo(wanted.name, content.size.toULong(), content.digest) }
+            ?.let { path -> Copied.Done(path, content.size, content.digest) }
     }
-    when (there) {
-        null -> write(app, wanted, size, stop, progress)
-        else -> Copied.Done(there)
-    }
+    there ?: write(app, wanted, size, stop, progress)
 } catch (_: CopyStopped) {
     Copied.Cancelled
 } catch (e: IOException) {
@@ -164,7 +162,7 @@ private suspend fun write(
             }
         }
         val path = app.core { it.finishVideoCopy(part, wanted.name, content.size.toULong(), content.digest) }
-        return path?.let { Copied.Done(it) } ?: Copied.Failed(null)
+        return path?.let { Copied.Done(it, content.size, content.digest) } ?: Copied.Failed(null)
     } finally {
         // gone already once finished
         File(part).delete()

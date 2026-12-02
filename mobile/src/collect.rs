@@ -13,8 +13,8 @@ use crate::{
     video::{VideoUser, video_user},
 };
 use scout4all_core::{
-    video::{self, Repoint, VideoUse, file_name},
-    video_copy::CopyError,
+    video::{self, Repoint, VideoProfiles, VideoUse, file_name},
+    video_copy::{Content, CopyError},
 };
 use std::{collections::HashSet, io, path::Path};
 
@@ -136,15 +136,41 @@ impl Scout4All {
     }
 
     /// Every match using the file saved as `path` points to `copy` from
-    /// now on, `name` kept where there is none.
+    /// now on, `name` kept where there is none; `size` and `sha256`, what
+    /// the copy read of the original, kept by the files that don't know
+    /// them yet.
     pub fn repoint_video(
         &self,
         path: String,
         copy: String,
         name: String,
+        size: Option<u64>,
+        sha256: Option<String>,
     ) -> Result<(), MobileError> {
         let uses = self.video_uses()?;
-        self.repoint_all(&[self.repoint_of(&uses, path, copy, name)])
+        let content = size
+            .zip(sha256)
+            .map(|(size, digest)| Content { size, digest });
+        self.repoint_all(&[self.repoint_of(&uses, path, copy, name, content)])
+    }
+
+    /// What the file saved as `path` is, read by the app while it copied it
+    /// out: kept by the files using it that don't know it yet.
+    pub fn save_video_identity(
+        &self,
+        path: String,
+        size: u64,
+        sha256: String,
+    ) -> Result<(), MobileError> {
+        let uses = self.video_uses()?;
+        self.identify_file(
+            &uses,
+            &path,
+            &Content {
+                size,
+                digest: sha256,
+            },
+        )
     }
 }
 
@@ -156,6 +182,7 @@ impl Scout4All {
         path: String,
         copy: String,
         name: String,
+        content: Option<Content>,
     ) -> Repoint {
         let folder = self.archive_folder();
         let file = video::resolved_path(folder, &path);
@@ -169,7 +196,31 @@ impl Scout4All {
                 .collect(),
             to: copy,
             name,
+            content,
         }
+    }
+
+    /// `content` kept by every way the uses save the file at `path`.
+    pub(crate) fn identify_file(
+        &self,
+        uses: &[VideoUse],
+        path: &str,
+        content: &Content,
+    ) -> Result<(), MobileError> {
+        let folder = self.archive_folder();
+        let file = video::resolved_path(folder, path);
+        let paths: Vec<String> = uses
+            .iter()
+            .map(|u| u.path.clone())
+            .filter(|p| video::resolved_path(folder, p) == file)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        self.runtime
+            .block_on(self.videos.identify(&paths, content))
+            .map_err(|e| MobileError::Failed {
+                reason: e.to_string(),
+            })
     }
 
     /// Collects `files` (`videos_to_collect`) into the archive, for the
@@ -209,16 +260,26 @@ impl Scout4All {
         free: u64,
         proceed: &mut dyn FnMut(u64) -> bool,
     ) -> Result<(), CopyError> {
-        let copy = self.copy_video(Path::new(&one.source), &one.name, free, proceed)?;
-        self.repoint_video(one.path.clone(), copy, one.name.clone())
-            .map_err(|e| io::Error::other(e.to_string()).into())
+        let (copy, content) = self.copy_video(Path::new(&one.source), &one.name, free, proceed)?;
+        self.repoint_video(
+            one.path.clone(),
+            copy,
+            one.name.clone(),
+            Some(content.size),
+            Some(content.digest),
+        )
+        .map_err(|e| io::Error::other(e.to_string()).into())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MatchSide, video::NewVideoFile, video::tests::imported};
+    use crate::{
+        MatchSide,
+        video::NewVideoFile,
+        video::tests::{identities, imported},
+    };
     use std::sync::Arc;
 
     fn go(_: CollectProgress) -> bool {
@@ -229,6 +290,7 @@ mod tests {
         let files = paths
             .iter()
             .map(|p| NewVideoFile {
+                sha256: None,
                 size: None,
                 path: p.to_string(),
                 name: file_name(p),
@@ -319,6 +381,30 @@ mod tests {
         assert_eq!(
             sorted(saved(&app, &other_team, &two)),
             [".videos/a.mp4", ".videos/b.mp4"]
+        );
+        // the copies told what the originals are, to every match using them
+        let first = "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e";
+        let second = "c1d225e82e0fe4b27ab797ceb1bd37f0250a3b73664fbf719f0fab709b360ccb";
+        let known = |identities: Vec<(String, Option<u64>, Option<String>)>| {
+            let mut known: Vec<_> = identities
+                .into_iter()
+                .filter(|(p, ..)| p.starts_with(".videos/"))
+                .collect();
+            known.sort();
+            known
+        };
+        let at =
+            |p: &str, size, digest: &str| (p.to_string(), Some(size), Some(digest.to_string()));
+        assert_eq!(
+            known(identities(&app, &team, &one)),
+            [at(".videos/a.mp4", 5, first)]
+        );
+        assert_eq!(
+            known(identities(&app, &other_team, &two)),
+            [
+                at(".videos/a.mp4", 5, first),
+                at(".videos/b.mp4", 6, second)
+            ]
         );
         assert!(Path::new(&shared).exists() && Path::new(&alone).exists());
     }
