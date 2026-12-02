@@ -589,7 +589,10 @@ fn size_on_disk(folder: &Path, stored: &str) -> Option<u64> {
 fn outside_paths(folder: &Path, rows: &[Row]) -> HashMap<PathBuf, String> {
     let files = rows.iter().filter_map(|row| {
         let stored = archive::text(row, "path")?;
-        Some((stored, portable_path(folder, stored, archive::text(row, "name"))))
+        Some((
+            stored,
+            portable_path(folder, stored, archive::text(row, "name")),
+        ))
     });
     let inside: HashSet<String> = files
         .clone()
