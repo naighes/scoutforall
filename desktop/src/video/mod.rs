@@ -1425,6 +1425,11 @@ impl VideoScreen {
         self.awake_until = Instant::now() + AWAKE;
     }
 
+    /// Whether the video is playing: the disk is read for it.
+    pub fn playing(&self) -> bool {
+        self.player.is_some() && self.status.as_ref().is_some_and(|s| s.playing)
+    }
+
     /// Whether files are being copied into the archive: the screen isn't
     /// left, nor the files changed.
     pub fn copying(&self) -> bool {

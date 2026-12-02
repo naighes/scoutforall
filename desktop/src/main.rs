@@ -29,6 +29,7 @@ mod form;
 mod game;
 mod general;
 mod head;
+mod identity_job;
 mod home;
 mod keymap;
 mod live;
@@ -308,6 +309,11 @@ struct App {
     /// the statistics the actions were picked in, while they're watched
     /// in the video: back to them as they were
     parked: Option<Box<stats::StatsScreen>>,
+    /// the job reading the files of the videos, none for the screenshots;
+    /// ended with the app
+    identities: Option<identity_job::IdentityJob>,
+    /// the disk was needed by something else at the last look
+    disk_busy: bool,
 }
 
 /// The self update (`update`), as the bar shows it.
@@ -461,6 +467,8 @@ impl App {
             recorder: None,
             recorder_status: None,
             parked: None,
+            identities: None,
+            disk_busy: false,
         }
     }
 
@@ -515,6 +523,7 @@ impl App {
         // are queued, again with a backoff while some are left
         if !quiet {
             app.core.send_in_background();
+            app.identities = Some(identity_job::IdentityJob::start(app.core.clone()));
         }
         let _ = app.go(Go::Home);
         app
@@ -595,6 +604,11 @@ impl App {
 
     /// Opens the screen `go` leads to; an error stays on the one shown.
     fn go(&mut self, go: Go) -> Task<Message> {
+        // the files added or relinked on the screen left are looked at
+        if let (Some(job), false) = (&self.identities, matches!(go, Go::Stay | Go::VideoFrame(_)))
+        {
+            job.kick();
+        }
         // a copy of videos isn't left behind
         match (&mut self.screen, &go) {
             (_, Go::Stay | Go::VideoFrame(_)) => {}
@@ -1049,6 +1063,30 @@ impl App {
                     Go::Stay
                 }
             },
+        }
+    }
+
+    /// Whether something else needs the disk: a recording, a copy of
+    /// videos, a video playing, what's done from the settings with them.
+    fn disk_needed(&self) -> bool {
+        let screen = match &self.screen {
+            Screen::Video(screen) => screen.copying() || screen.playing(),
+            _ => false,
+        };
+        self.recorder.is_some() || screen || self.busy().is_some()
+    }
+
+    /// The job of the identities told whether it waits, and asked to look
+    /// again when the disk is free again.
+    fn sync_identities(&mut self) {
+        let busy = self.disk_needed();
+        let freed = self.disk_busy && !busy;
+        self.disk_busy = busy;
+        if let Some(job) = &self.identities {
+            job.pause(busy);
+            if freed {
+                job.kick();
+            }
         }
     }
 
@@ -1644,6 +1682,7 @@ impl App {
             return self.sharing(chosen);
         }
         if let Message::Quit = message {
+            self.identities = None;
             return iced::exit();
         }
         if self.on_terms(&message) {
@@ -2477,11 +2516,19 @@ impl Main {
                 }
                 Task::none()
             }
-            (Message::WindowClosed(id), _, _) if id == self.window => iced::exit(),
+            (Message::WindowClosed(id), _, _) if id == self.window => {
+                if let Some(app) = &mut self.app {
+                    app.identities = None;
+                }
+                iced::exit()
+            }
             (message @ Message::WindowClosed(_), _, Some(app)) => app.update(message),
             (message, None, Some(app)) => app.update(message),
             _ => Task::none(),
         };
+        if let Some(app) = &mut self.app {
+            app.sync_identities();
+        }
         if let (Some(splash), Some(_)) = (&self.splash, &self.app)
             && splash.done()
         {
