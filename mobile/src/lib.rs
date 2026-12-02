@@ -136,6 +136,7 @@ mod analysis;
 pub mod clock;
 pub mod collect;
 pub mod copy_out;
+pub mod identity;
 pub mod relink;
 pub mod sender;
 pub use analysis::*;

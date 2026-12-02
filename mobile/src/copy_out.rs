@@ -97,7 +97,7 @@ impl Scout4All {
                     // it again, so a failure to keep it doesn't undo the copy
                     let _ = uses
                         .as_ref()
-                        .map(|uses| self.identify_file(uses, &one.path, &content));
+                        .map(|uses| self.identify_paths_of(uses, &one.path, &content));
                     done.copied.push((one, name));
                 }
                 Err(CopyError::Cancelled) => {

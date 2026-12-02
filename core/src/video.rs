@@ -355,6 +355,15 @@ pub struct Repoint {
     pub content: Option<Content>,
 }
 
+/// A file of the videos whose SHA-256 is not known yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingIdentity {
+    /// as saved
+    pub path: String,
+    /// in bytes, when known
+    pub size: Option<u64>,
+}
+
 /// Where the profiles of the videos of the matches are kept.
 #[async_trait]
 pub trait VideoProfiles: Send + Sync {
@@ -369,6 +378,11 @@ pub trait VideoProfiles: Send + Sync {
     /// them: the files saved as one of its `from` are the one saved as
     /// its `to` from now on; `name` kept by the ones without.
     async fn repoint_all(&self, all: &[Repoint]) -> Result<(), AppError>;
+
+    /// The files without an identity yet (no SHA-256) of the matches not
+    /// removed, each path once, the oldest match first. The work of the job
+    /// that reads them is this query: nothing else is kept.
+    async fn pending_identities(&self) -> Result<Vec<PendingIdentity>, AppError>;
 
     /// What the files saved as one of `paths` are, known from reading
     /// them: kept by the ones that don't know it yet. A file of another

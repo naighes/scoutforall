@@ -22,7 +22,7 @@ use crate::{
     },
     errors::{AppError, IOError},
     providers::sqlite::{Database, matches::match_uuid, not_found, rows::set_rows, sqlite},
-    video::{Repoint, StoredProfile, VideoProfile, VideoProfiles, VideoUse},
+    video::{PendingIdentity, Repoint, StoredProfile, VideoProfile, VideoProfiles, VideoUse},
     video_copy::Content,
 };
 use async_trait::async_trait;
@@ -99,6 +99,33 @@ impl VideoProfiles for SqliteVideoProfiles {
                     .as_ref()
                     .map_or(Ok(()), |content| fill_identity(tx, &one.to, content))
             })
+        })
+    }
+
+    async fn pending_identities(&self) -> Result<Vec<PendingIdentity>, AppError> {
+        self.0.read(|tx| {
+            tx.prepare(
+                "SELECT f.path, max(f.size)
+                 FROM match_video_files f
+                 JOIN matches m ON m.id = f.match_id
+                 WHERE m.deleted = 0
+                 GROUP BY f.path
+                 HAVING max(f.sha256) IS NULL
+                 ORDER BY min(julianday(m.start)), f.path",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |r| {
+                        Ok(PendingIdentity {
+                            path: r.get(0)?,
+                            size: r
+                                .get::<_, Option<i64>>(1)?
+                                .and_then(|s| u64::try_from(s).ok()),
+                        })
+                    })?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(sqlite)
         })
     }
 

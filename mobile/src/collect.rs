@@ -163,7 +163,7 @@ impl Scout4All {
         sha256: String,
     ) -> Result<(), MobileError> {
         let uses = self.video_uses()?;
-        self.identify_file(
+        self.identify_paths_of(
             &uses,
             &path,
             &Content {
@@ -202,7 +202,7 @@ impl Scout4All {
     }
 
     /// `content` kept by every way the uses save the file at `path`.
-    pub(crate) fn identify_file(
+    pub(crate) fn identify_paths_of(
         &self,
         uses: &[VideoUse],
         path: &str,

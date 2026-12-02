@@ -76,7 +76,7 @@ fn pour(
     Ok(Content { size, digest })
 }
 
-fn content_of(path: &Path, proceed: &mut dyn FnMut(u64) -> bool) -> Result<Content, CopyError> {
+pub fn content_of(path: &Path, proceed: &mut dyn FnMut(u64) -> bool) -> Result<Content, CopyError> {
     pour(File::open(path)?, io::sink(), proceed)
 }
 
