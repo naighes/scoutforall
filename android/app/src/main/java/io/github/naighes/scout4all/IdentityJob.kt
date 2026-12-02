@@ -13,7 +13,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -43,7 +42,9 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
     @Volatile private var stopped = true
     @Volatile private var playing = false
     private val copies = AtomicInteger(0)
-    private var running: Job? = null
+    /** A pass launched and not yet over (guarded by `this`). */
+    private var passing = false
+    /** Asked again while a pass runs: one more after it (guarded by `this`). */
     private var asked = false
 
     private val stop = object : IdentityStop {
@@ -62,12 +63,27 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
     @Synchronized
     fun kick() {
         if (stopped) return
-        if (running?.isActive == true) {
+        if (passing) {
             asked = true
             return
         }
+        passing = true
         asked = false
-        running = scope.launch { pass() }
+        scope.launch {
+            try {
+                pass()
+            } finally {
+                ended()
+            }
+        }
+    }
+
+    /** A pass is over: once more when asked meanwhile, so that no kick (nor
+     * a [start] right after a [stop]) is lost. */
+    @Synchronized
+    private fun ended() {
+        passing = false
+        if (asked) kick()
     }
 
     /** Whether a video plays: the disk is for it, the read waits (the file
@@ -100,7 +116,8 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
     fun waits(): Boolean = paused
 
     /** Whether no pass is running (the tests wait for it). */
-    fun idle(): Boolean = running?.isActive != true
+    @Synchronized
+    fun idle(): Boolean = !passing
 
     /** Waits while paused; `false` when the job has to end. */
     private fun goOn(): Boolean {
@@ -117,12 +134,8 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
                 app.journal.add("identity of the videos: ${e.message}")
                 null
             }
-            if (next == null) {
-                // asked again while it was reading: once more
-                val again = synchronized(this) { asked.also { asked = false } }
-                if (again) continue
-                return
-            }
+            // asked again meanwhile: [ended] starts another pass
+            if (next == null) return
             val saved = try {
                 read(next)
             } catch (_: CopyStopped) {
