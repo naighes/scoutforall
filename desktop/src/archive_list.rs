@@ -864,16 +864,27 @@ impl ArchiveList {
                     c,
                 )
             });
-            // of the open one, under its row: too many to stand beside it
+            // of the open one, under its row, with its name: they are not
+            // for the whole page nor for the row above
             let actions = archive.open.then(|| {
-                row![
-                    ui::pill(s.collect_videos, false, Some(Message::Collect), c),
-                    ui::pill(s.copy_videos_out, false, Some(Message::CopyOut), c),
-                    ui::pill(s.relink_archive, false, Some(Message::Relink), c),
-                    ui::pill(s.export_local_archive, false, Some(Message::Export), c),
-                ]
-                .spacing(8)
-                .wrap()
+                let title = ui::fill(s.archive_actions, std::slice::from_ref(&archive.name));
+                Column::new()
+                    .push(ui::section(&title, c))
+                    .push(
+                        row![
+                            ui::pill(s.collect_videos, false, Some(Message::Collect), c),
+                            ui::pill(s.copy_videos_out, false, Some(Message::CopyOut), c),
+                            ui::pill(s.relink_archive, false, Some(Message::Relink), c),
+                            ui::pill(s.export_local_archive, false, Some(Message::Export), c),
+                        ]
+                        .spacing(8)
+                        .wrap(),
+                    )
+                    .spacing(6)
+                    .padding(iced::Padding {
+                        left: 12.0,
+                        ..iced::Padding::ZERO
+                    })
             });
             let line = row![ui::box_row(
                 ui::initials(
