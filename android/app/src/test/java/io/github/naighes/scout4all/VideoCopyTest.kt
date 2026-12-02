@@ -7,6 +7,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.text.format.Formatter
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -124,6 +125,18 @@ class VideoCopyTest {
         rule.runOnUiThread { model().addFiles(app, listOf(document)) }
         rule.waitFor { model().told.any { it is Told.NoSpace } }
         assertEquals(emptyList<String>(), saved(team, match))
+    }
+
+    /** The room goes between the check and a copy: the refusal of the core is
+     * told in the words of the app, with the sizes as the phone writes them,
+     * not in the English of the core. */
+    @Test
+    fun aRefusalForRoomToldInTheWordsOfTheApp() {
+        aMatch()
+        (app as TestApplication).free = 0
+        val size = { bytes: Long -> Formatter.formatShortFileSize(app, bytes) }
+        val result = runBlocking { copyIntoArchive(app, Wanted(document.toString(), NAME), { false }, {}) }
+        assertEquals(Copied.Failed(string(R.string.video_copy_no_space, size(7), size(0))), result)
     }
 
     /** A copy stopped leaves nothing behind. */

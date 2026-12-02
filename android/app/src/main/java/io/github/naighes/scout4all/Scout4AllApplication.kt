@@ -195,4 +195,6 @@ val MobileException.reason: String
         is MobileException.ChildrenOutside -> reason
         is MobileException.NoFace -> reason
         is MobileException.ManyFaces -> reason
+        // told by the copy of a video in the words of its own (`copyIntoArchive`)
+        is MobileException.CopyNoSpace, is MobileException.CopyCancelled, is MobileException.CopyDiffers -> message.orEmpty()
     }.replaceFirstChar { it.titlecase(Locale.getDefault()) }

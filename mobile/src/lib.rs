@@ -538,6 +538,15 @@ pub enum MobileError {
     /// user agrees to detach it
     #[error("{reason}")]
     ChildrenOutside { reason: String },
+    /// a copy of a video not started: the disk hasn't room for it
+    #[error("not enough space: {needed} bytes needed, {free} free")]
+    CopyNoSpace { needed: u64, free: u64 },
+    /// a copy of a video stopped
+    #[error("copy cancelled")]
+    CopyCancelled,
+    /// the copy of a video read back isn't the original
+    #[error("the copy differs from the original")]
+    CopyDiffers,
 }
 
 /// The language of the app, for the errors converted with `?` (see

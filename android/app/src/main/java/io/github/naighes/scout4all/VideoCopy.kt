@@ -3,6 +3,8 @@ package io.github.naighes.scout4all
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.text.format.Formatter
+import io.github.naighes.scout4all.core.MobileException
 import io.github.naighes.scout4all.core.VideoUser
 import java.io.File
 import java.io.FileOutputStream
@@ -127,7 +129,15 @@ internal suspend fun copyIntoArchive(
     Copied.Failed(e.localizedMessage ?: e.toString())
 } catch (e: SecurityException) {
     Copied.Failed(e.localizedMessage ?: e.toString())
-} catch (e: io.github.naighes.scout4all.core.MobileException) {
+} catch (e: MobileException.CopyNoSpace) {
+    val size = { bytes: ULong -> Formatter.formatShortFileSize(app, bytes.toLong()) }
+    Copied.Failed(app.getString(R.string.video_copy_no_space, size(e.needed), size(e.free)))
+} catch (_: MobileException.CopyCancelled) {
+    Copied.Cancelled
+} catch (_: MobileException.CopyDiffers) {
+    // told in the words of the screens
+    Copied.Failed(null)
+} catch (e: MobileException) {
     Copied.Failed(e.reason)
 }
 

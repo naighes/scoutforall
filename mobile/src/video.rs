@@ -270,9 +270,17 @@ fn content(size: u64, sha256: &str) -> Content {
     }
 }
 
+/// What the app tells in its words: how much room is missing, a copy
+/// stopped, a copy that isn't the original. The system errors of the disk
+/// stay as they are said.
 fn copy_failed(e: CopyError) -> MobileError {
-    MobileError::Failed {
-        reason: e.to_string(),
+    match e {
+        CopyError::NoSpace { needed, free } => MobileError::CopyNoSpace { needed, free },
+        CopyError::Cancelled => MobileError::CopyCancelled,
+        CopyError::Mismatch => MobileError::CopyDiffers,
+        CopyError::Io(e) => MobileError::Failed {
+            reason: e.to_string(),
+        },
     }
 }
 
@@ -1864,6 +1872,27 @@ pub(crate) mod tests {
                 (document.to_string(), document.to_string(), false),
             ]
         );
+    }
+
+    /// Told apart, not in English words: the app tells each in its own.
+    #[test]
+    fn the_failures_of_a_copy_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let app =
+            Scout4All::for_tests(dir.path().to_string_lossy().into_owned(), "it".into()).unwrap();
+        let refused = app.start_video_copy("a.mp4".into(), 6, 5).unwrap_err();
+        assert!(
+            matches!(refused, MobileError::CopyNoSpace { needed: 6, free: 5 }),
+            "{refused:?}"
+        );
+        assert!(matches!(
+            copy_failed(CopyError::Cancelled),
+            MobileError::CopyCancelled
+        ));
+        assert!(matches!(
+            copy_failed(CopyError::Mismatch),
+            MobileError::CopyDiffers
+        ));
     }
 
     /// The match points to the copy only once made and verified, with the
