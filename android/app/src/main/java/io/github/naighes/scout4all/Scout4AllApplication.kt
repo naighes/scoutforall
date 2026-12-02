@@ -147,6 +147,40 @@ open class Scout4AllApplication : Application() {
     /** Calls the core off the main thread: it blocks. */
     suspend fun <T> core(call: (Scout4All) -> T): T = onCore { call(core) }
 
+    /** Calls the core on a thread of the IO pool, whatever `coreDispatcher`
+     * is: for a call that reads a file for long (the job of the identity),
+     * which mustn't hold the thread the tests run the core on. */
+    internal suspend fun <T> coreOnIo(call: (Scout4All) -> T): T = withContext(Dispatchers.IO) {
+        try {
+            call(core)
+        } catch (e: InternalException) {
+            mutablePanic.value = e.message.orEmpty()
+            throw CorePanic(e)
+        }
+    }
+
+    /** Whether the files of the videos are read in the background: not in
+     * the tests that don't look at it. */
+    protected open val identifiesVideos: Boolean get() = true
+
+    /** The job that saves the identity of the files of the videos. */
+    internal val identities by lazy { IdentityJob(this) }
+
+    /** The app is on screen: the job looks for the files to read. */
+    fun identifyVideos() {
+        if (identifiesVideos) identities.start()
+    }
+
+    /** Something that adds files to the videos happened: the job looks again. */
+    fun videosChanged() {
+        if (identifiesVideos) identities.kick()
+    }
+
+    /** The app left the screen: the job stops reading. */
+    fun stopIdentifying() {
+        if (identifiesVideos) identities.stop()
+    }
+
     private val mutablePanic = MutableStateFlow<String?>(null)
     /** What a panic of the core said: its state may be broken, the app
      * starts again. */

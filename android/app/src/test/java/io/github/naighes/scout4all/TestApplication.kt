@@ -48,6 +48,11 @@ open class TestApplication : Scout4AllApplication() {
 
     override fun addExampleTeam(core: Scout4All) {}
 
+    /** the job of the identity runs only in the tests that ask for it */
+    var identifying = false
+
+    override val identifiesVideos: Boolean get() = identifying
+
     override fun startLog(dataDir: String) {}
 
     // a handler of every thread would outlive the test

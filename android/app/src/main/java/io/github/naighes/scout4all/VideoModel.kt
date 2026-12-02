@@ -187,6 +187,8 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+                // the disk is for the video while it plays
+                app.identities.pause(isPlaying)
             }
         })
         viewModelScope.launch {
@@ -203,6 +205,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
     }
 
     override fun onCleared() {
+        app.identities.pause(false)
         player.release()
     }
 
@@ -635,6 +638,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
         try {
             val shared = app.core { it.sharedVideos(match, names.keys.toList()) }
             app.onCore { r.addFiles(new, offset) }
+            app.videosChanged()
             loadFiles()
             if (shared.isNotEmpty()) {
                 told = told + Told.UsedBy(shared.map { names.getValue(it.path) to it.users })
@@ -662,6 +666,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                         app.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     keepWritable(app, tree)
+                    app.videosChanged()
                     loadFiles()
                 }
                 told = listOf(Told.Relinked(outcome.found.toInt(), outcome.left))

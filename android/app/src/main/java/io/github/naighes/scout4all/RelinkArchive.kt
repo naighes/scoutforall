@@ -74,6 +74,7 @@ class ArchiveRelinkModel : ViewModel() {
             keepWritable(app, planned.tree)
             val failed = try {
                 app.core { it.relinkVideos(planned.plan.found) }
+                app.videosChanged()
                 null
             } catch (e: MobileException) {
                 e.reason

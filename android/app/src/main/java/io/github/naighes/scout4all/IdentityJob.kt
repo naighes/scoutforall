@@ -1,0 +1,148 @@
+package io.github.naighes.scout4all
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import io.github.naighes.scout4all.core.FileSeen
+import io.github.naighes.scout4all.core.IdentityStop
+import io.github.naighes.scout4all.core.MobileException
+import io.github.naighes.scout4all.core.PendingFile
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** The job in the background that reads the files of the videos and saves
+ * their identity (size and SHA-256), TODO/000 `identita_dei_video.md`.
+ *
+ * The work to do is a query of the core (`pendingIdentities`): nothing is
+ * kept of a read cut short, which starts again from the first byte. One
+ * file at a time, on a thread of the IO pool at a low priority. The files
+ * of the archive are read by the core; the documents (`content://`) only
+ * the app opens, so it reads them and tells the core what it saw, with the
+ * file as it was before and after (a file that changed meanwhile is not
+ * saved). Alive with the app only: [stop] when it leaves the screen,
+ * [start] when it is back. */
+internal class IdentityJob(private val app: Scout4AllApplication) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile private var stopped = true
+    @Volatile private var paused = false
+    private var running: Job? = null
+    private var asked = false
+
+    private val stop = object : IdentityStop {
+        override fun stopped(): Boolean = this@IdentityJob.stopped
+    }
+
+    /** Looks for the files to read, now and when the app is on screen. */
+    @Synchronized
+    fun start() {
+        stopped = false
+        kick()
+    }
+
+    /** Looks again for the files to read (something was added, relinked,
+     * collected, imported). Nothing while stopped: [start] looks. */
+    @Synchronized
+    fun kick() {
+        if (stopped) return
+        if (running?.isActive == true) {
+            asked = true
+            return
+        }
+        asked = false
+        running = scope.launch { pass() }
+    }
+
+    /** Whether the disk is needed by something else (a video playing): the
+     * read waits, the file in the middle of it kept open. */
+    fun pause(paused: Boolean) {
+        this.paused = paused
+    }
+
+    /** The read ends at the next block; nothing is written. */
+    fun stop() {
+        stopped = true
+    }
+
+    /** Whether no pass is running (the tests wait for it). */
+    fun idle(): Boolean = running?.isActive != true
+
+    /** Waits while paused; `false` when the job has to end. */
+    private fun goOn(): Boolean {
+        while (paused && !stopped) Thread.sleep(WAIT_MS)
+        return !stopped
+    }
+
+    private suspend fun pass() {
+        Thread.currentThread().priority = Thread.MIN_PRIORITY
+        val leftOut = mutableSetOf<String>()
+        while (goOn()) {
+            val next = try {
+                app.coreOnIo { it.pendingIdentities() }.firstOrNull { it.path !in leftOut }
+            } catch (e: MobileException) {
+                app.journal.add("identity of the videos: ${e.message}")
+                null
+            }
+            if (next == null) {
+                // asked again while it was reading: once more
+                val again = synchronized(this) { asked.also { asked = false } }
+                if (again) continue
+                return
+            }
+            val saved = try {
+                read(next)
+            } catch (_: CopyStopped) {
+                return
+            } catch (_: MobileException.CopyCancelled) {
+                return
+            } catch (e: MobileException) {
+                app.journal.add("identity of a video: ${e.message}")
+                false
+            } catch (e: IOException) {
+                app.journal.add("identity of a video: ${e.message}")
+                false
+            } catch (e: SecurityException) {
+                // a document no longer open to the app
+                app.journal.add("identity of a video: ${e.message}")
+                false
+            }
+            if (!saved) leftOut += next.path
+        }
+    }
+
+    /** `true` when the identity was saved. */
+    private suspend fun read(file: PendingFile): Boolean = when {
+        !file.document -> app.coreOnIo { it.identifyFileUntil(file.path, stop) }
+        else -> {
+            val before = seenOf(app, file.path) ?: throw IOException(file.path)
+            val content = open(app, file.path).use { from -> pour(from, null) { goOn() } }
+            if (stopped) throw CopyStopped()
+            val after = seenOf(app, file.path) ?: throw IOException(file.path)
+            app.coreOnIo { it.saveIdentity(file.path, before, after, content.size.toULong(), content.digest) }
+        }
+    }
+
+    private companion object {
+        const val WAIT_MS = 100L
+    }
+}
+
+/** The file as it is now: how long, and when it was changed when the
+ * system tells it; none when it isn't there or can't be read. */
+internal fun seenOf(context: Context, source: String): FileSeen? = when {
+    !source.startsWith("content://") ->
+        File(source).takeIf { it.isFile }?.let { FileSeen(it.length().toULong(), it.lastModified()) }
+    else -> sizeOf(context, source)?.let { FileSeen(it.toULong(), modifiedOf(context, Uri.parse(source))) }
+}
+
+private fun modifiedOf(context: Context, uri: Uri): Long? = try {
+    context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)
+        ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+} catch (_: RuntimeException) {
+    null
+}

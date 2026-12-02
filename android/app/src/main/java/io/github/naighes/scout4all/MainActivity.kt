@@ -54,6 +54,16 @@ class MainActivity : ComponentActivity() {
     // an archive another app opened with this one, until it's shown
     private val opened = MutableStateFlow<Uri?>(null)
 
+    override fun onStart() {
+        super.onStart()
+        (application as Scout4AllApplication).identifyVideos()
+    }
+
+    override fun onStop() {
+        (application as Scout4AllApplication).stopIdentifying()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)

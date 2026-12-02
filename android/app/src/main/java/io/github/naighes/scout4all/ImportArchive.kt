@@ -107,6 +107,7 @@ class ImportArchiveModel : ViewModel() {
         viewModelScope.launch {
             state = try {
                 imported = app.core { naming.checked.`import`(name) }
+                app.videosChanged()
                 count++
                 null
             } catch (e: MobileException.InvalidArchiveName) {

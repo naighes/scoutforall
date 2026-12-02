@@ -1,0 +1,86 @@
+package io.github.naighes.scout4all
+
+import android.net.Uri
+import io.github.naighes.scout4all.core.MatchSide
+import io.github.naighes.scout4all.core.NewVideoFile
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+
+private const val AUTHORITY = "videos.test"
+private const val A_VIDEO = "3dbe53a2de431feaea25139a6ea5eb705629d3fb419181298046d78d55acb055"
+
+/** The identity of the videos read in the background (000, step 8). */
+@RunWith(RobolectricTestRunner::class)
+class IdentityJobTest {
+    private val document = Uri.parse("content://$AUTHORITY/1").toString()
+
+    @Before
+    fun aDocument() {
+        DocumentsOfTest.file = File(app.cacheDir, "original.mp4").apply { writeText("a video") }
+        DocumentsOfTest.onOpen = {}
+        Robolectric.setupContentProvider(DocumentsOfTest::class.java, AUTHORITY)
+        (app as TestApplication).identifying = true
+    }
+
+    private fun aMatch(vararg files: NewVideoFile): Pair<String, String> {
+        val team = saveNationalTeam()
+        val match = startFirstSet(team)
+        core { c -> c.videoReview(team, match, MatchSide.A, null).addFiles(files.toList(), 7200) }
+        return team to match
+    }
+
+    private fun identities(team: String, match: String): List<Pair<ULong?, String?>> {
+        var found = emptyList<Pair<ULong?, String?>>()
+        core { c -> found = c.videoReview(team, match, MatchSide.A, null).files().map { it.size to it.sha256 } }
+        return found
+    }
+
+    /** Runs the job to its end (it is on a thread of its own). */
+    private fun untilIdle() {
+        app.identifyVideos()
+        val end = System.currentTimeMillis() + 20_000
+        Thread.sleep(50)
+        while (!app.identities.idle() && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertTrue(app.identities.idle())
+    }
+
+    /** A document is read by the app, a file of the archive by the core:
+     * both get their size and digest. */
+    @Test
+    fun theDocumentsAndTheFilesAreIdentified() {
+        val inside = File(app.filesDir, "inside.mp4").apply { writeText("a video") }
+        val (team, match) = aMatch(NewVideoFile(document, "d.mp4"), NewVideoFile(inside.path, "inside.mp4"))
+        untilIdle()
+        assertEquals(listOf<Pair<ULong?, String?>>(7UL to A_VIDEO, 7UL to A_VIDEO), identities(team, match))
+        app.stopIdentifying()
+    }
+
+    /** A document that changed while it was read is left as it was. */
+    @Test
+    fun aDocumentChangedWhileReadIsNotSaved() {
+        val (team, match) = aMatch(NewVideoFile(document, "d.mp4"))
+        DocumentsOfTest.onOpen = { DocumentsOfTest.file.writeText("another, longer video") }
+        untilIdle()
+        assertEquals(listOf<Pair<ULong?, String?>>(null to null), identities(team, match).map { null to it.second })
+        app.stopIdentifying()
+    }
+
+    /** Stopped (the app left the screen): nothing is read, nothing saved. */
+    @Test
+    fun nothingIsReadOnceStopped() {
+        val (team, match) = aMatch(NewVideoFile(document, "d.mp4"))
+        var opened = 0
+        DocumentsOfTest.onOpen = { opened++ }
+        app.stopIdentifying()
+        app.videosChanged()
+        Thread.sleep(300)
+        assertEquals(0, opened)
+        assertEquals(listOf<String?>(null), identities(team, match).map { it.second })
+    }
+}
