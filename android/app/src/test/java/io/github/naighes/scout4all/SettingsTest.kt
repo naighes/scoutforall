@@ -92,9 +92,9 @@ class BareBuildTest {
         terms = true
         rule.waitForText(string(R.string.accept_terms))
         rule.onNodeWithText(string(R.string.send_statistics)).assertDoesNotExist()
-        // nothing about sending them in the terms themselves
+        // nothing about sending them in the terms themselves (the core tests
+        // what they say: how many depends on the contacts of the build)
         val paragraphs = core { it.terms() }.paragraphs
-        assertEquals(3, paragraphs.size)
         paragraphs.forEach { rule.onNodeWithText(it).assertExists() }
     }
 
