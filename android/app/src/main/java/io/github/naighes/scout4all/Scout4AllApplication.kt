@@ -147,10 +147,10 @@ open class Scout4AllApplication : Application() {
     /** Calls the core off the main thread: it blocks. */
     suspend fun <T> core(call: (Scout4All) -> T): T = onCore { call(core) }
 
-    /** Calls the core on a thread of the IO pool, whatever `coreDispatcher`
-     * is: for a call that reads a file for long (the job of the identity),
-     * which mustn't hold the thread the tests run the core on. */
-    internal suspend fun <T> coreOnIo(call: (Scout4All) -> T): T = withContext(Dispatchers.IO) {
+    /** Calls the core on `dispatcher`, whatever `coreDispatcher` is: for a
+     * call that reads a file for long (the job of the identity, on its own
+     * thread), which mustn't hold the thread the tests run the core on. */
+    internal suspend fun <T> coreOn(dispatcher: CoroutineDispatcher, call: (Scout4All) -> T): T = withContext(dispatcher) {
         try {
             call(core)
         } catch (e: InternalException) {

@@ -9,11 +9,13 @@ import io.github.naighes.scout4all.core.MobileException
 import io.github.naighes.scout4all.core.PendingFile
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 
 /** The job in the background that reads the files of the videos and saves
@@ -21,14 +23,22 @@ import kotlinx.coroutines.launch
  *
  * The work to do is a query of the core (`pendingIdentities`): nothing is
  * kept of a read cut short, which starts again from the first byte. One
- * file at a time, on a thread of the IO pool at a low priority. The files
+ * file at a time, on a thread of its own at the lowest priority (the
+ * threads of the IO pool are shared: never lowered). The files
  * of the archive are read by the core; the documents (`content://`) only
  * the app opens, so it reads them and tells the core what it saw, with the
  * file as it was before and after (a file that changed meanwhile is not
  * saved). It waits while a video plays or a copy runs. Alive with the app only: [stop] when it leaves the screen,
  * [start] when it is back. */
 internal class IdentityJob(private val app: Scout4AllApplication) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One thread, the lowest priority, not holding the process. */
+    private val thread = Executors.newSingleThreadExecutor { work ->
+        Thread(work, "identity").apply {
+            priority = Thread.MIN_PRIORITY
+            isDaemon = true
+        }
+    }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + thread)
 
     @Volatile private var stopped = true
     @Volatile private var playing = false
@@ -96,11 +106,10 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
     }
 
     private suspend fun pass() {
-        Thread.currentThread().priority = Thread.MIN_PRIORITY
         val leftOut = mutableSetOf<String>()
         while (goOn()) {
             val next = try {
-                app.coreOnIo { it.pendingIdentities() }.firstOrNull { it.path !in leftOut }
+                app.coreOn(thread) { it.pendingIdentities() }.firstOrNull { it.path !in leftOut }
             } catch (e: MobileException) {
                 app.journal.add("identity of the videos: ${e.message}")
                 null
@@ -123,8 +132,13 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
             } catch (e: IOException) {
                 app.journal.add("identity of a video: ${e.message}")
                 false
-            } catch (e: SecurityException) {
-                // a document no longer open to the app
+            } catch (e: CancellationException) {
+                // a panic of the core (`CorePanic`) too: the app says it
+                throw e
+            } catch (e: RuntimeException) {
+                // a document no longer open to the app (`SecurityException`),
+                // or what a provider throws that it shouldn't: never a crash
+                // for a job no one sees
                 app.journal.add("identity of a video: ${e.message}")
                 false
             }
@@ -136,14 +150,14 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
      * the one saved is another file: not read (the core leaves out the
      * files of the disk alike). */
     private suspend fun read(file: PendingFile): Boolean = when {
-        !file.document -> app.coreOnIo { it.identifyFileUntil(file.path, stop) }
+        !file.document -> app.coreOn(thread) { it.identifyFileUntil(file.path, stop) }
         else -> {
             val before = seenOf(app, file.path) ?: throw IOException(file.path)
             if (file.size != null && file.size != before.size) return false
             val content = open(app, file.path).use { from -> pour(from, null) { goOn() } }
             if (stopped) throw CopyStopped()
             val after = seenOf(app, file.path) ?: throw IOException(file.path)
-            app.coreOnIo { it.saveIdentity(file.path, before, after, content.size.toULong(), content.digest) }
+            app.coreOn(thread) { it.saveIdentity(file.path, before, after, content.size.toULong(), content.digest) }
         }
     }
 

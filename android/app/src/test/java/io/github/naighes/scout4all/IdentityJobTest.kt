@@ -61,8 +61,13 @@ class IdentityJobTest {
     fun theDocumentsAndTheFilesAreIdentified() {
         val inside = File(app.filesDir, "inside.mp4").apply { writeText("a video") }
         val (team, match) = aMatch(NewVideoFile(document, "d.mp4"), NewVideoFile(inside.path, "inside.mp4"))
+        // read on a thread of its own at the lowest priority, not one of the
+        // shared pool lowered
+        var reader: Pair<String, Int>? = null
+        DocumentsOfTest.onOpen = { reader = Thread.currentThread().let { it.name.substringBefore(" @") to it.priority } }
         untilIdle()
         assertEquals(listOf<Pair<ULong?, String?>>(7UL to A_VIDEO, 7UL to A_VIDEO), identities(team, match))
+        assertEquals("identity" to Thread.MIN_PRIORITY, reader)
         app.stopIdentifying()
     }
 
@@ -90,6 +95,21 @@ class IdentityJobTest {
         untilIdle()
         assertEquals(0, opened)
         assertEquals(listOf<Pair<ULong?, String?>>(99UL to null, 7UL to A_VIDEO), identities(team, match))
+        app.stopIdentifying()
+    }
+
+    /** A provider that throws what it shouldn't (it happens) doesn't bring
+     * the app down: the document is left out, told in the journal, and the
+     * job goes on to the next. */
+    @Test
+    fun anUnexpectedFailureOfAProviderIsLeftOut() {
+        val other = Uri.parse("content://$AUTHORITY/2").toString()
+        val (team, match) = aMatch(NewVideoFile(document, "d.mp4"), NewVideoFile(other, "e.mp4"))
+        var opened = 0
+        DocumentsOfTest.onOpen = { if (opened++ == 0) throw IllegalArgumentException("not a document of mine") }
+        untilIdle()
+        assertEquals(listOf<String?>(null, A_VIDEO), identities(team, match).map { it.second })
+        assertTrue(app.journal.lines().any { "not a document of mine" in it })
         app.stopIdentifying()
     }
 
