@@ -17,6 +17,7 @@ use crate::{
     storage::{Store, StoreEntry, layout, write_json},
 };
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 /// An archive beside the default one.
@@ -141,6 +142,12 @@ pub(crate) fn trimmed(name: &str) -> Result<String, LocalArchiveError> {
     }
 }
 
+/// `name` as compared: composed (NFC, so "à" and "a" + accent are the
+/// same), then lowercase.
+fn folded(name: &str) -> String {
+    name.nfc().collect::<String>().to_lowercase()
+}
+
 /// An error when `name` is the one of the default archive or of an archive
 /// other than `own`.
 pub(crate) async fn free(
@@ -148,8 +155,8 @@ pub(crate) async fn free(
     name: &str,
     own: Option<Uuid>,
 ) -> Result<(), LocalArchiveError> {
-    let wanted = name.to_lowercase();
-    let same = |other: &str| other.trim().to_lowercase() == wanted;
+    let wanted = folded(name);
+    let same = |other: &str| folded(other.trim()) == wanted;
     let default = LanguageEnum::ALL
         .into_iter()
         .any(|language| same(labels(language).main_archive));

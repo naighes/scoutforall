@@ -85,6 +85,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn composed_and_decomposed_names_are_the_same() {
+        let (_dir, store) = data();
+        create(&store, "Citt\u{e0}").await.unwrap();
+
+        // "a" and the combining grave accent, as macOS file names have it
+        assert!(matches!(
+            create(&store, "CITTA\u{300}").await,
+            Err(LocalArchiveError::NameTaken)
+        ));
+    }
+
+    #[tokio::test]
     async fn the_name_of_the_default_archive_is_taken_in_every_language() {
         let (_dir, store) = data();
         let roma = create(&store, "Roma").await.unwrap();
