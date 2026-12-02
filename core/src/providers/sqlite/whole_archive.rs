@@ -271,12 +271,25 @@ pub async fn import(
     let name = local_archives::trimmed(name)?;
     local_archives::free(store, &name, None).await?;
     let staged = check(archive, language)?;
+    import_staged(store, data_dir, &staged, &name).await
+}
+
+/// As `import`, with the archive already `check`ed: the file isn't read
+/// again, so a name refused can be written again at no cost.
+pub async fn import_staged(
+    store: &dyn Store,
+    data_dir: &Path,
+    staged: &Staged,
+    name: &str,
+) -> Result<LocalArchive, LocalArchiveError> {
+    let name = local_archives::trimmed(name)?;
+    local_archives::free(store, &name, None).await?;
     remove_stopped(store).await?;
     let id = Uuid::new_v4();
     let folder = layout::archive_folder(&id);
     let part = format!("{folder}{}", layout::ARCHIVE_PART_SUFFIX);
     let built = async {
-        build(store, data_dir, &part, &staged, &name).await?;
+        build(store, data_dir, &part, staged, &name).await?;
         fs::rename(data_dir.join(&part), data_dir.join(&folder))
             .map_err(|e| AppError::IO(IOError::from(e)))
     }

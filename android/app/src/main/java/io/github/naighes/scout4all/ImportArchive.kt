@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.naighes.scout4all.core.CheckedArchive
 import io.github.naighes.scout4all.core.MobileException
 import java.io.IOException
 import kotlinx.coroutines.launch
@@ -39,10 +40,10 @@ sealed interface ImportWhole {
     data object Checking : ImportWhole
 
     /** the terms of use, to accept again */
-    class Terms(val bytes: ByteArray) : ImportWhole
+    class Terms(val checked: CheckedArchive) : ImportWhole
 
     /** the name of the new archive, with why the last one was refused */
-    class Naming(val bytes: ByteArray, val refused: String? = null) : ImportWhole
+    class Naming(val checked: CheckedArchive, val refused: String? = null) : ImportWhole
 
     data object Importing : ImportWhole
 }
@@ -75,8 +76,7 @@ class ImportArchiveModel : ViewModel() {
         viewModelScope.launch {
             state = try {
                 val (bytes, _) = app.read(uri)
-                app.core { it.checkLocalArchive(bytes) }
-                ImportWhole.Terms(bytes)
+                ImportWhole.Terms(app.core { it.checkLocalArchive(bytes) })
             } catch (e: MobileException) {
                 refuse(e.reason)
             } catch (e: IOException) {
@@ -93,12 +93,12 @@ class ImportArchiveModel : ViewModel() {
     }
 
     fun accept() {
-        (state as? ImportWhole.Terms)?.let { state = ImportWhole.Naming(it.bytes) }
+        (state as? ImportWhole.Terms)?.let { state = ImportWhole.Naming(it.checked) }
     }
 
     fun write(text: String) {
         name = text
-        (state as? ImportWhole.Naming)?.let { state = ImportWhole.Naming(it.bytes) }
+        (state as? ImportWhole.Naming)?.let { state = ImportWhole.Naming(it.checked) }
     }
 
     fun start(app: Scout4AllApplication) {
@@ -106,12 +106,12 @@ class ImportArchiveModel : ViewModel() {
         state = ImportWhole.Importing
         viewModelScope.launch {
             state = try {
-                imported = app.core { it.importLocalArchive(naming.bytes, name) }
+                imported = app.core { naming.checked.`import`(name) }
                 count++
                 null
             } catch (e: MobileException.InvalidArchiveName) {
                 // told under it, to write another
-                ImportWhole.Naming(naming.bytes, e.reason)
+                ImportWhole.Naming(naming.checked, e.reason)
             } catch (e: MobileException) {
                 refuse(e.reason)
             }

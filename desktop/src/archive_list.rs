@@ -542,7 +542,7 @@ impl ArchiveList {
         if let Some(import) = &mut self.import {
             return match message {
                 Message::ImportAnswer(answer) => {
-                    let done = import.answer(&self.core, answer);
+                    let done = import.answer(answer);
                     self.import_over(done);
                     Outcome::Stay
                 }
@@ -643,7 +643,7 @@ impl ArchiveList {
 
     pub fn key(&mut self, s: &Strings, ck: KeyCombination) -> Outcome {
         if let Some(import) = &mut self.import {
-            let done = import.key(&self.core, ck);
+            let done = import.key(ck);
             self.import_over(done);
             return Outcome::Stay;
         }

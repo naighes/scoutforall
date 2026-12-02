@@ -3,9 +3,17 @@
 //! importing they're found again with `relink`.
 
 use crate::{ExportedArchive, MobileError, Scout4All, clock::ClockExt, count_of};
+use scout4all_core::localization::Language;
 use scout4all_core::logging::logger::log_error;
+use scout4all_core::local_archives::LocalArchiveError;
+use scout4all_core::storage::Store;
 use scout4all_core::providers::sqlite::{archive::Contacts, whole_archive};
 use serde_json::Map;
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+};
+use tokio::runtime::Runtime;
 
 /// What the archive open holds, to tell before exporting it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -77,29 +85,53 @@ impl Scout4All {
     }
 
     /// An error when the file isn't a whole archive that can be imported,
-    /// told before asking for the name: nothing is written.
-    pub fn check_local_archive(&self, bytes: Vec<u8>) -> Result<(), MobileError> {
-        whole_archive::check(&bytes, &self.language)?;
-        Ok(())
+    /// told before asking for the name: nothing is written. The file is
+    /// read and checked once: what comes back imports it.
+    pub fn check_local_archive(&self, bytes: Vec<u8>) -> Result<Arc<CheckedArchive>, MobileError> {
+        Ok(Arc::new(CheckedArchive {
+            runtime: self.runtime.clone(),
+            store: self.store.clone(),
+            data_dir: self.data_dir.clone(),
+            language: self.language.clone(),
+            staged: Mutex::new(whole_archive::check(&bytes, &self.language)?),
+        }))
     }
+}
 
+/// A whole archive read and checked, to import as a new archive.
+#[derive(uniffi::Object)]
+pub struct CheckedArchive {
+    runtime: Arc<Runtime>,
+    store: Arc<dyn Store>,
+    data_dir: PathBuf,
+    language: Language,
+    staged: Mutex<whole_archive::Staged>,
+}
+
+#[uniffi::export]
+impl CheckedArchive {
     /// A new archive named `name`, as `create_local_archive`, with what
-    /// the file holds: its id, not yet chosen.
-    pub fn import_local_archive(
-        &self,
-        bytes: Vec<u8>,
-        name: String,
-    ) -> Result<String, MobileError> {
+    /// the file holds: its id, not yet chosen. A name refused can be
+    /// written again: the file isn't read again.
+    pub fn import(&self, name: String) -> Result<String, MobileError> {
+        let staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
         self.runtime
-            .block_on(whole_archive::import(
+            .block_on(whole_archive::import_staged(
                 &*self.store,
                 &self.data_dir,
-                &bytes,
+                &staged,
                 &name,
-                &self.language,
             ))
             .map(|archive| archive.id.to_string())
-            .map_err(|e| self.archive_failed(e))
+            .map_err(|e| {
+                let reason = e.message(self.language.labels());
+                match e {
+                    LocalArchiveError::EmptyName | LocalArchiveError::NameTaken => {
+                        MobileError::InvalidArchiveName { reason }
+                    }
+                    _ => MobileError::Failed { reason },
+                }
+            })
     }
 }
 
@@ -133,12 +165,12 @@ mod tests {
 
         let exported = app.export_local_archive().unwrap();
         assert_eq!(exported.file_name, "scout4all-Main archive-2026-11-26.zip");
-        app.check_local_archive(exported.bytes.clone()).unwrap();
-        let taken = app.import_local_archive(exported.bytes.clone(), "main archive".into());
+        // read once: the handle holds what was checked, the name refused
+        // is written again on it, without the file
+        let checked = app.check_local_archive(exported.bytes.clone()).unwrap();
+        let taken = checked.import("main archive".into());
         assert!(matches!(taken, Err(MobileError::InvalidArchiveName { .. })));
-        let id = app
-            .import_local_archive(exported.bytes.clone(), "Season".into())
-            .unwrap();
+        let id = checked.import("Season".into()).unwrap();
         let listed = app.local_archives().unwrap();
         assert!(listed.iter().any(|a| a.id.as_ref() == Some(&id) && !a.open));
 
@@ -146,11 +178,11 @@ mod tests {
         let reason = |e: Result<(), MobileError>| e.unwrap_err().to_string();
         let one = app.export_match(team.clone(), m).unwrap().bytes;
         assert_eq!(
-            reason(app.check_local_archive(one.clone())),
+            reason(app.check_local_archive(one.clone()).map(drop)),
             labels.partial_archive_file
         );
         assert_eq!(
-            reason(app.import_local_archive(one, "Other".into()).map(drop)),
+            reason(app.check_local_archive(one).map(drop)),
             labels.partial_archive_file
         );
         assert_eq!(

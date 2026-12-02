@@ -16,7 +16,7 @@ use {
         widget::{container, text},
     },
     scout4all_keys::{BACK_KEY, KeyCombination, key},
-    scout4all_mobile::{MobileError, Scout4All, Terms},
+    scout4all_mobile::{MobileError, Scout4All, Terms, whole_archive::CheckedArchive},
     std::{
         sync::{
             Arc,
@@ -40,7 +40,7 @@ pub enum Answer {
 /// Where the import is.
 enum Step {
     /// whether the file can be imported
-    Checking(Receiver<Result<(), String>>),
+    Checking(Receiver<Result<Arc<CheckedArchive>, String>>),
     Terms(Terms),
     Naming,
     Importing(Receiver<Result<String, MobileError>>),
@@ -56,7 +56,8 @@ pub enum Done {
 }
 
 pub struct ArchiveImport {
-    bytes: Arc<Vec<u8>>,
+    /// the file read and checked once, when it has been
+    checked: Option<Arc<CheckedArchive>>,
     step: Step,
     /// the name of the new archive: nothing proposed
     form: Form,
@@ -87,14 +88,14 @@ impl ArchiveImport {
         s: &Strings,
         bytes: Arc<Vec<u8>>,
     ) -> Result<ArchiveImport, String> {
-        let (checking, file) = (core.clone(), bytes.clone());
+        let checking = core.clone();
         let checked = on_thread(move || {
             checking
-                .check_local_archive(file.to_vec())
+                .check_local_archive(bytes.to_vec())
                 .map_err(|e| e.to_string())
         })?;
         Ok(ArchiveImport {
-            bytes,
+            checked: None,
             step: Step::Checking(checked),
             form: Form::new(s.import_local_archive, vec![Field::text(s.name, "")]),
             scroll: None,
@@ -119,20 +120,22 @@ impl ArchiveImport {
         self.scroll.take()
     }
 
-    fn start(&mut self, core: &Arc<Scout4All>) {
-        let (core, file) = (core.clone(), self.bytes.clone());
+    fn start(&mut self) {
+        let Some(checked) = self.checked.clone() else {
+            return;
+        };
         let name = self.form.text(NAME);
-        match on_thread(move || core.import_local_archive(file.to_vec(), name)) {
+        match on_thread(move || checked.import(name)) {
             Ok(done) => self.step = Step::Importing(done),
             Err(e) => self.form.fail(e),
         }
     }
 
-    fn form_outcome(&mut self, core: &Arc<Scout4All>, outcome: form::Outcome) -> Option<Done> {
+    fn form_outcome(&mut self, outcome: form::Outcome) -> Option<Done> {
         match outcome {
             form::Outcome::Cancel => Some(Done::Over(None)),
             form::Outcome::Save => {
-                self.start(core);
+                self.start();
                 None
             }
             form::Outcome::Stay | form::Outcome::Changed(_) => None,
@@ -140,7 +143,7 @@ impl ArchiveImport {
     }
 
     /// Nothing taken while the file is being read or written.
-    pub fn answer(&mut self, core: &Arc<Scout4All>, answer: Answer) -> Option<Done> {
+    pub fn answer(&mut self, answer: Answer) -> Option<Done> {
         match (&self.step, answer) {
             (Step::Terms(_), Answer::Accept) => {
                 self.step = Step::Naming;
@@ -149,23 +152,23 @@ impl ArchiveImport {
             (Step::Terms(_), Answer::Cancel) => Some(Done::Over(None)),
             (Step::Naming, Answer::Form(m)) => {
                 let outcome = self.form.update(m);
-                self.form_outcome(core, outcome)
+                self.form_outcome(outcome)
             }
             (_, _) => None,
         }
     }
 
-    pub fn key(&mut self, core: &Arc<Scout4All>, ck: KeyCombination) -> Option<Done> {
+    pub fn key(&mut self, ck: KeyCombination) -> Option<Done> {
         match &self.step {
-            Step::Terms(_) if ck == key!(enter) => self.answer(core, Answer::Accept),
-            Step::Terms(_) if ck == BACK_KEY => self.answer(core, Answer::Cancel),
+            Step::Terms(_) if ck == key!(enter) => self.answer(Answer::Accept),
+            Step::Terms(_) if ck == BACK_KEY => self.answer(Answer::Cancel),
             Step::Terms(_) => {
                 self.scroll = general::scrolling(ck);
                 None
             }
             Step::Naming => {
                 let outcome = self.form.key(ck);
-                self.form_outcome(core, outcome)
+                self.form_outcome(outcome)
             }
             Step::Checking(_) | Step::Importing(_) => None,
         }
@@ -175,7 +178,8 @@ impl ArchiveImport {
     pub fn tick(&mut self, core: &Scout4All) -> Option<Done> {
         match &self.step {
             Step::Checking(checked) => match checked.try_recv() {
-                Ok(Ok(())) => {
+                Ok(Ok(checked)) => {
+                    self.checked = Some(checked);
                     self.step = Step::Terms(core.terms());
                     None
                 }
