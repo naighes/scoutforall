@@ -388,6 +388,10 @@ pub struct MatchVideoFile {
     /// as chosen, when the path doesn't tell it
     pub name: Option<String>,
     pub start: Option<DateTime<FixedOffset>>,
+    /// bytes, when known
+    pub size: Option<u64>,
+    /// SHA-256, 64 lowercase hex digits, when known
+    pub sha256: Option<String>,
 }
 
 /// An event of a match put at its own time: `by_ms` from where the anchor

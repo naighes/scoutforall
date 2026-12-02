@@ -716,6 +716,7 @@ impl VideoReview {
                 path: f.path.clone(),
                 name: Some(f.name.clone()),
                 start: video::start_from_name(Path::new(&f.name), offset),
+                ..Default::default()
             })
             .collect();
         let files = video::in_order([profile.files.clone(), fresh].concat());
@@ -1735,7 +1736,7 @@ pub(crate) mod tests {
         let kept = |path: &str, name: &str| VideoFile {
             path: path.to_string(),
             name: Some(name.to_string()),
-            start: None,
+            ..Default::default()
         };
         let there = |path: &str, name: &str| NewVideoFile {
             path: path.to_string(),
@@ -1806,7 +1807,7 @@ pub(crate) mod tests {
         let unnamed = VideoFile {
             name: None,
             path: document.to_string(),
-            start: None,
+            ..Default::default()
         };
         let profile = VideoProfile {
             files: vec![unnamed],

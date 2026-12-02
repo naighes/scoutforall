@@ -174,6 +174,8 @@ mod tests {
         (team, m)
     }
 
+    const DIGEST: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
     fn event(index: usize) -> EventRef {
         EventRef::of_a(1, index)
     }
@@ -187,11 +189,15 @@ mod tests {
                     name: None,
                     path: "videos/20251108 182500.mp4".into(),
                     start: Some(time("2025-11-08T18:25:00.123456789+01:00")),
+                    size: Some(1_234_567_890_123),
+                    sha256: Some(DIGEST.into()),
                 },
                 VideoFile {
                     name: Some("parte 2 del pomeriggio.mp4".into()),
                     path: "/Volumes/camera/parte 2.mp4".into(),
                     start: None,
+                    size: Some(42),
+                    sha256: None,
                 },
             ],
             anchor: Some(anchor_on(event(0), start(), 312_000)),
@@ -324,6 +330,78 @@ mod tests {
             })
             .unwrap();
         assert_eq!(start, "2025-11-08T18:25:00.123456789+01:00");
+    }
+
+    fn identity(db: &Database, path: &str) -> (Option<i64>, Option<String>) {
+        db.read(|tx| {
+            Ok(tx
+                .query_row(
+                    "SELECT size, sha256 FROM match_video_files WHERE path = ?1 LIMIT 1",
+                    [path],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap())
+        })
+        .unwrap()
+    }
+
+    /// The size and the SHA-256 of a file are in its row, and back.
+    #[tokio::test]
+    async fn the_identity_of_a_file_is_written_and_read() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        assert_eq!(
+            identity(&db, "videos/20251108 182500.mp4"),
+            (Some(1_234_567_890_123), Some(DIGEST.into()))
+        );
+        assert_eq!(
+            identity(&db, "/Volumes/camera/parte 2.mp4"),
+            (Some(42), None)
+        );
+    }
+
+    /// A screen open keeps the profile it read: saved after the identity
+    /// of a file was found, it doesn't wipe it, and it doesn't take the
+    /// one of a file of another path.
+    #[tokio::test]
+    async fn an_old_profile_keeps_the_identity_found_since() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        let bare = |path: &str| VideoFile {
+            path: path.into(),
+            ..Default::default()
+        };
+        let old = VideoProfile {
+            files: vec![bare("a.mp4"), bare("b.mp4")],
+            ..Default::default()
+        };
+        p.videos.write(&team.id, &m.id, &old).await.unwrap();
+        db.write(|tx| {
+            tx.execute(
+                "UPDATE match_video_files SET size = 7, sha256 = ?1 WHERE path = 'a.mp4'",
+                [DIGEST],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        p.videos.write(&team.id, &m.id, &old).await.unwrap();
+        assert_eq!(identity(&db, "a.mp4"), (Some(7), Some(DIGEST.into())));
+        assert_eq!(identity(&db, "b.mp4"), (None, None));
+        // what the profile says counts; a digest isn't of another size
+
+        let newer = VideoProfile {
+            files: vec![VideoFile {
+                size: Some(8),
+                ..bare("a.mp4")
+            }],
+            ..Default::default()
+        };
+        p.videos.write(&team.id, &m.id, &newer).await.unwrap();
+        assert_eq!(identity(&db, "a.mp4"), (Some(8), None));
     }
 
     /// The events by their ids: the anchor and the corrections are of the

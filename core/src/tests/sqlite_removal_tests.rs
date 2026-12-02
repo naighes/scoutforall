@@ -257,6 +257,8 @@ mod tests {
                 name: None,
                 path: "videos/match.mp4".into(),
                 start: None,
+                size: None,
+                sha256: None,
             }],
             ..Default::default()
         }

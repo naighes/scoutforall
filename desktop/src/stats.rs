@@ -3625,6 +3625,7 @@ pub(crate) mod tests {
                 name: None,
                 path: "match.mp4".into(),
                 start: None,
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -3776,6 +3777,7 @@ pub(crate) mod tests {
                 name: None,
                 path: format!("{m}.mp4"),
                 start: Some(start),
+                ..Default::default()
             }],
             ..Default::default()
         };

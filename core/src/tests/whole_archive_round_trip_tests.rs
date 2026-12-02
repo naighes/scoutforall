@@ -247,6 +247,7 @@ mod tests {
         );
         let (first, second) = (&events[0], &events[1]);
         let inside = folder.join(".videos/rec.mp4").display().to_string();
+        let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         let u = |n: u8| format!("00000000-0000-0000-0000-0000000000{n:02}");
         let (guest, alone, venue, competition) = (u(1), u(2), u(3), u(4));
         let (program, meso, micro, session, activity, series) =
@@ -273,12 +274,12 @@ mod tests {
                  INSERT INTO match_videos (match_id, anchor_at, anchor_offset_ms, anchor_event)
                      VALUES ('{m1}', '2026-11-26T12:00:00Z', 1500, '{first}'),
                             ('{m2}', NULL, NULL, NULL);
-                 INSERT INTO match_video_files (match_id, position, path, start, name) VALUES
-                     ('{m1}', 0, '.videos/in.mp4', '2026-11-26T11:59:00Z', 'in.mp4'),
-                     ('{m1}', 1, '{inside}', NULL, 'rec.mp4'),
-                     ('{m1}', 2, '/elsewhere/out.mp4', NULL, NULL),
-                     ('{m2}', 0, 'content://films/42', NULL, 'phone.mp4'),
-                     ('{m2}', 1, '.videos/in.mp4', NULL, 'in.mp4');
+                 INSERT INTO match_video_files (match_id, position, path, start, name, size, sha256) VALUES
+                     ('{m1}', 0, '.videos/in.mp4', '2026-11-26T11:59:00Z', 'in.mp4', 1234, '{digest}'),
+                     ('{m1}', 1, '{inside}', NULL, 'rec.mp4', NULL, NULL),
+                     ('{m1}', 2, '/elsewhere/out.mp4', NULL, NULL, 99, NULL),
+                     ('{m2}', 0, 'content://films/42', NULL, 'phone.mp4', NULL, NULL),
+                     ('{m2}', 1, '.videos/in.mp4', NULL, 'in.mp4', 1234, '{digest}');
                  INSERT INTO match_video_corrections VALUES
                      ('{m1}', '{first}', -300), ('{m1}', '{second}', 200);
                  INSERT INTO training_programs (id, team_id, title, start_date, end_date, notes)

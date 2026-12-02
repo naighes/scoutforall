@@ -60,6 +60,8 @@ mod tests {
             name: None,
             path: path.into(),
             start,
+            size: None,
+            sha256: None,
         }
     }
 

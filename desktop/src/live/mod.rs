@@ -256,6 +256,7 @@ pub fn attach(
         name: None,
         path: video::stored_path(core.archive_folder(), mp4),
         start: Some(started.fixed_offset()),
+        ..Default::default()
     };
     let files = match profile.files.iter().any(|f| f.path == file.path) {
         true => profile.files.clone(),

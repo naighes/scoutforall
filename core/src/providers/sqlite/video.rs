@@ -27,6 +27,7 @@ use crate::{
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, Utc};
 use rusqlite::{OptionalExtension, Transaction, params};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 pub struct SqliteVideoProfiles(pub Database);
@@ -151,7 +152,7 @@ pub(crate) fn video_rows(tx: &Transaction, match_id: Uuid) -> Result<Option<Vide
     };
     let files = tx
         .prepare(
-            "SELECT position, path, name, start FROM match_video_files
+            "SELECT position, path, name, start, size, sha256 FROM match_video_files
              WHERE match_id = ?1 ORDER BY position",
         )
         .and_then(|mut statement| {
@@ -165,6 +166,10 @@ pub(crate) fn video_rows(tx: &Transaction, match_id: Uuid) -> Result<Option<Vide
                         start: r
                             .get::<_, Option<Sql<DateTime<FixedOffset>>>>(3)?
                             .map(|s| s.0),
+                        size: r
+                            .get::<_, Option<i64>>(4)?
+                            .and_then(|s| u64::try_from(s).ok()),
+                        sha256: r.get(5)?,
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()
@@ -207,9 +212,56 @@ pub(crate) fn forget_video(tx: &Transaction, match_id: Uuid) -> Result<(), AppEr
     .map_err(sqlite)
 }
 
+/// What the database knows of the files by their paths, in the whole
+/// archive: the same file can be in other matches.
+fn identities(
+    tx: &Transaction,
+) -> Result<HashMap<String, (Option<u64>, Option<String>)>, AppError> {
+    tx.prepare(
+        "SELECT path, max(size), max(sha256) FROM match_video_files
+         WHERE size IS NOT NULL OR sha256 IS NOT NULL GROUP BY path",
+    )
+    .and_then(|mut statement| {
+        statement
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    (
+                        r.get::<_, Option<i64>>(1)?
+                            .and_then(|s| u64::try_from(s).ok()),
+                        r.get::<_, Option<String>>(2)?,
+                    ),
+                ))
+            })?
+            .collect::<Result<HashMap<_, _>, _>>()
+    })
+    .map_err(sqlite)
+}
+
+/// The file with what the database already knows of it, which a profile
+/// read before may not have (the screen open while the identity was
+/// found): what it says counts; the SHA-256 of a file of another size is
+/// not its own.
+fn identified(
+    file: &MatchVideoFile,
+    known: &HashMap<String, (Option<u64>, Option<String>)>,
+) -> MatchVideoFile {
+    let (size, sha256) = known.get(&file.path).cloned().unwrap_or_default();
+    let same = match (file.size, size) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    };
+    MatchVideoFile {
+        size: file.size.or(size),
+        sha256: file.sha256.clone().or(sha256.filter(|_| same)),
+        ..file.clone()
+    }
+}
+
 /// The video of the match, in place of the one it had.
 pub(crate) fn write_video(tx: &Transaction, video: &VideoRows) -> Result<(), AppError> {
     let id = Sql(video.row.match_id);
+    let known = identities(tx)?;
     tx.execute(
         "DELETE FROM match_video_corrections WHERE match_id = ?1",
         [id],
@@ -231,15 +283,27 @@ pub(crate) fn write_video(tx: &Transaction, video: &VideoRows) -> Result<(), App
         ],
     )
     .map_err(sqlite)?;
-    video.files.iter().try_for_each(|f| {
-        tx.execute(
-            "INSERT INTO match_video_files (match_id, position, path, name, start)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, f.position, f.path, f.name, f.start.map(Sql)],
+    video
+        .files
+        .iter()
+        .map(|f| identified(f, &known))
+        .try_for_each(|f| {
+            tx.execute(
+            "INSERT INTO match_video_files (match_id, position, path, name, start, size, sha256)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                f.position,
+                f.path,
+                f.name,
+                f.start.map(Sql),
+                f.size.and_then(|s| i64::try_from(s).ok()),
+                f.sha256
+            ],
         )
         .map(|_| ())
         .map_err(sqlite)
-    })?;
+        })?;
     video.corrections.iter().try_for_each(|c| {
         tx.execute(
             "INSERT INTO match_video_corrections (match_id, event_id, by_ms)

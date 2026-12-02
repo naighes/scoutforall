@@ -176,6 +176,7 @@ mod tests {
             name: None,
             path: path.into(),
             start: hour.map(|h| offset.with_ymd_and_hms(2026, 11, 1, h, 0, 0).unwrap()),
+            ..Default::default()
         }
     }
 

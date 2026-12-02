@@ -175,7 +175,7 @@ impl VideoProfile {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VideoFile {
     /// Relative to the folder of the data when in it (`stored_path`), so
     /// that the folder can be moved; absolute otherwise.
@@ -187,6 +187,13 @@ pub struct VideoFile {
     /// When it starts: from its name or given by the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<DateTime<FixedOffset>>,
+    /// Size in bytes, when known: what tells a file from another of the
+    /// same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// SHA-256 of the content (64 lowercase hex digits), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// The time of an event and the moment of the video it happens at.

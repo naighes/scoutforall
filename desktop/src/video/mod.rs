@@ -237,6 +237,7 @@ fn at(path: &str) -> VideoFile {
         path: path.to_string(),
         name: None,
         start: None,
+        ..Default::default()
     }
 }
 
@@ -1714,6 +1715,7 @@ impl VideoScreen {
                         .map(|n| n.to_string_lossy().into_owned()),
                     path: stored,
                     start: video::start_from_name(path, offset),
+                    ..Default::default()
                 };
                 (file, copy)
             })
@@ -3315,6 +3317,7 @@ pub(crate) mod screen_tests {
                 name: None,
                 path: video::stored_path(dir.path(), &path),
                 start: start_from_name(&path, *the_match.date.offset()),
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -3364,6 +3367,7 @@ pub(crate) mod screen_tests {
                 name: None,
                 path: video::stored_path(dir.path(), &path),
                 start: None,
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -3515,6 +3519,7 @@ pub(crate) mod screen_tests {
                 name: None,
                 path: video::stored_path(dir.path(), &path),
                 start: start_from_name(&path, *the_match.date.offset()),
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -4350,6 +4355,7 @@ pub(crate) mod screen_tests {
                     name: None,
                     path: video::stored_path(dir, &path),
                     start: start_from_name(&path, *the_match.date.offset()),
+                    ..Default::default()
                 }
             })
             .collect();
@@ -4535,6 +4541,7 @@ pub(crate) mod screen_tests {
                     name: None,
                     path: video::stored_path(dir.path(), &path),
                     start,
+                    ..Default::default()
                 }],
                 ..Default::default()
             };

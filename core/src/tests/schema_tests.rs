@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn a_new_database_has_the_tables_of_this_version() {
         let db = db::open_in_memory().unwrap();
-        assert_eq!(db::schema_version(), 10);
+        assert_eq!(db::schema_version(), 11);
         let expected: &[(&str, &[&str])] = &[
             ("assets", &["id", "kind", "mime", "width", "height", "data"]),
             (
@@ -194,7 +194,9 @@ mod tests {
             ),
             (
                 "match_video_files",
-                &["match_id", "position", "path", "start", "name"],
+                &[
+                    "match_id", "position", "path", "start", "name", "size", "sha256",
+                ],
             ),
             (
                 "match_videos",
