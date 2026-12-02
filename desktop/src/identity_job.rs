@@ -87,7 +87,6 @@ impl IdentityJob {
     pub fn pause(&self, paused: bool) {
         self.flags.paused.store(paused, Ordering::Relaxed);
     }
-
 }
 
 impl Drop for IdentityJob {

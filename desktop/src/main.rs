@@ -29,8 +29,8 @@ mod form;
 mod game;
 mod general;
 mod head;
-mod identity_job;
 mod home;
+mod identity_job;
 mod keymap;
 mod live;
 mod notice;
@@ -605,8 +605,7 @@ impl App {
     /// Opens the screen `go` leads to; an error stays on the one shown.
     fn go(&mut self, go: Go) -> Task<Message> {
         // the files added or relinked on the screen left are looked at
-        if let (Some(job), false) = (&self.identities, matches!(go, Go::Stay | Go::VideoFrame(_)))
-        {
+        if let (Some(job), false) = (&self.identities, matches!(go, Go::Stay | Go::VideoFrame(_))) {
             job.kick();
         }
         // a copy of videos isn't left behind
