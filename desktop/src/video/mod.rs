@@ -3900,7 +3900,7 @@ pub(crate) mod screen_tests {
         let (level, said) = told_said(&second.told[0], s);
         assert_eq!(level, Level::Warning);
         assert!(
-            said.starts_with("torneo.mp4") && said.contains(&first.the_match.opponent),
+            said.starts_with("“torneo.mp4”") && said.contains(&first.the_match.opponent),
             "{said}"
         );
     }
