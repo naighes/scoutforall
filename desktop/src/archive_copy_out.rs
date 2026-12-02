@@ -86,8 +86,11 @@ impl Job {
             .lock()
             .map(|s| (s.file, s.percent))
             .unwrap_or_default();
-        let all = self.files.len();
-        (file.saturating_add(1).min(all), all, percent)
+        // the index is on the files given: only the ones found are counted
+        let found = |files: &[VideoToCollect]| files.iter().filter(|f| f.size.is_some()).count();
+        let all = found(&self.files);
+        let before = found(self.files.get(..file).unwrap_or(&self.files));
+        (before.saturating_add(1).min(all), all, percent)
     }
 
     fn cancel(&self) {
@@ -391,5 +394,45 @@ impl CopyOut {
             ],
         };
         dialog(s.copy_videos_out, content, c)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(size: Option<u64>) -> VideoToCollect {
+        VideoToCollect {
+            path: String::new(),
+            source: String::new(),
+            name: String::new(),
+            document: false,
+            size,
+            match_ids: vec![],
+            users: vec![],
+        }
+    }
+
+    fn job(files: Vec<VideoToCollect>, at: usize) -> Job {
+        Job {
+            state: Arc::new(Mutex::new(State {
+                file: at,
+                percent: 40,
+                done: None,
+            })),
+            cancel: Arc::new(AtomicBool::new(false)),
+            files,
+            folder: PathBuf::new(),
+            asking: false,
+        }
+    }
+
+    /// The ones not found are not counted: 3 given, 2 found.
+    #[test]
+    fn the_progress_counts_only_the_files_found() {
+        let files = || vec![file(Some(1)), file(None), file(Some(1))];
+        assert_eq!(job(files(), 0).progress(), (1, 2, 40));
+        assert_eq!(job(files(), 1).progress(), (2, 2, 40));
+        assert_eq!(job(files(), 2).progress(), (2, 2, 40));
     }
 }
