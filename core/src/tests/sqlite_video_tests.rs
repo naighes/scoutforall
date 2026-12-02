@@ -34,8 +34,8 @@ mod tests {
             technique::{ServeTypeEnum, TechniqueEnum},
         },
         video::{
-            Anchor, Correction, EventRef, StoredProfile, VideoFile, VideoProfile, VideoProfiles,
-            anchor_on,
+            Anchor, Correction, EventRef, Repoint, StoredProfile, VideoFile, VideoProfile,
+            VideoProfiles, anchor_on,
         },
     };
     use chrono::{DateTime, Duration, FixedOffset, Utc};
@@ -542,6 +542,75 @@ mod tests {
             assert!(names.iter().any(|n| n == "events.json"), "{names:?}");
             assert!(!names.iter().any(|n| n.contains("video")), "{names:?}");
         }
+    }
+
+    fn repoint(from: &str, to: &str) -> Repoint {
+        Repoint {
+            from: vec![from.into()],
+            to: to.into(),
+            name: "moved.mp4".into(),
+        }
+    }
+
+    /// Every file moved at once, `name` kept where there was one.
+    #[tokio::test]
+    async fn all_the_files_are_repointed() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        p.videos
+            .repoint_all(&[
+                repoint("videos/20251108 182500.mp4", "/new/a.mp4"),
+                repoint("/Volumes/camera/parte 2.mp4", "/new/b.mp4"),
+            ])
+            .await
+            .unwrap();
+        let StoredProfile::Profile(stored) = read(&p, &team, &m).await else {
+            panic!("no profile");
+        };
+        let files = stored.files;
+        let seen: Vec<_> = files
+            .iter()
+            .map(|f| (f.path.as_str(), f.name.as_deref()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("/new/a.mp4", Some("moved.mp4")),
+                ("/new/b.mp4", Some("parte 2 del pomeriggio.mp4"))
+            ]
+        );
+    }
+
+    /// A file that can't be moved leaves the ones before it as they were.
+    #[tokio::test]
+    async fn repointing_all_or_nothing() {
+        let db = database();
+        let p = sqlite(&db);
+        let (team, m) = scouted_match(&p).await;
+        p.videos.write(&team.id, &m.id, &profile()).await.unwrap();
+        db.write(|tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER refuse BEFORE UPDATE ON match_video_files
+                     WHEN NEW.path = '/refused.mp4'
+                     BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let before = read(&p, &team, &m).await;
+        assert!(
+            p.videos
+                .repoint_all(&[
+                    repoint("videos/20251108 182500.mp4", "/new/a.mp4"),
+                    repoint("/Volumes/camera/parte 2.mp4", "/refused.mp4"),
+                ])
+                .await
+                .is_err()
+        );
+        assert_eq!(read(&p, &team, &m).await, before);
     }
 
     /// The adapter alone, on rows not read from the database: the events

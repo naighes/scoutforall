@@ -22,7 +22,7 @@ use crate::{
     },
     errors::{AppError, IOError},
     providers::sqlite::{Database, matches::match_uuid, not_found, rows::set_rows, sqlite},
-    video::{StoredProfile, VideoProfile, VideoProfiles, VideoUse},
+    video::{Repoint, StoredProfile, VideoProfile, VideoProfiles, VideoUse},
 };
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, Utc};
@@ -73,16 +73,18 @@ impl VideoProfiles for SqliteVideoProfiles {
         })
     }
 
-    async fn repoint(&self, from: &[String], to: &str, name: &str) -> Result<(), AppError> {
+    async fn repoint_all(&self, all: &[Repoint]) -> Result<(), AppError> {
         self.0.write(|tx| {
-            from.iter().try_for_each(|path| {
-                tx.execute(
-                    "UPDATE match_video_files SET path = ?2, name = coalesce(name, ?3)
-                     WHERE path = ?1",
-                    params![path, to, name],
-                )
-                .map(|_| ())
-                .map_err(sqlite)
+            all.iter().try_for_each(|one| {
+                one.from.iter().try_for_each(|path| {
+                    tx.execute(
+                        "UPDATE match_video_files SET path = ?2, name = coalesce(name, ?3)
+                         WHERE path = ?1",
+                        params![path, one.to, one.name],
+                    )
+                    .map(|_| ())
+                    .map_err(sqlite)
+                })
             })
         })
     }

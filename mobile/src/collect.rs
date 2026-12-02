@@ -13,7 +13,7 @@ use crate::{
     video::{VideoUser, video_user},
 };
 use scout4all_core::{
-    video::{self, file_name},
+    video::{self, Repoint, VideoUse, file_name},
     video_copy::CopyError,
 };
 use std::{collections::HashSet, io, path::Path};
@@ -143,21 +143,35 @@ impl Scout4All {
         copy: String,
         name: String,
     ) -> Result<(), MobileError> {
-        let folder = self.archive_folder();
-        let file = video::resolved_path(folder, &path);
-        let spellings: Vec<String> = self
-            .video_uses()?
-            .into_iter()
-            .map(|u| u.path)
-            .filter(|p| video::resolved_path(folder, p) == file)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        self.repoint(&spellings, &copy, &name)
+        let uses = self.video_uses()?;
+        self.repoint_all(&[self.repoint_of(&uses, path, copy, name)])
     }
 }
 
 impl Scout4All {
+    /// What `path` becoming `copy` means: every way the uses save it.
+    pub(crate) fn repoint_of(
+        &self,
+        uses: &[VideoUse],
+        path: String,
+        copy: String,
+        name: String,
+    ) -> Repoint {
+        let folder = self.archive_folder();
+        let file = video::resolved_path(folder, &path);
+        Repoint {
+            from: uses
+                .iter()
+                .map(|u| u.path.clone())
+                .filter(|p| video::resolved_path(folder, p) == file)
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect(),
+            to: copy,
+            name,
+        }
+    }
+
     /// Collects `files` (`videos_to_collect`) into the archive, for the
     /// apps written in Rust: not started without room for all of them.
     /// `free` tells the bytes left on the disk; `proceed` how far it is,

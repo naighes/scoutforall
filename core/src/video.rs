@@ -328,6 +328,15 @@ pub fn of_matches<'a>(
         .collect()
 }
 
+/// A file of the videos that is now somewhere else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repoint {
+    /// Every way the file is saved as.
+    pub from: Vec<String>,
+    pub to: String,
+    pub name: String,
+}
+
 /// Where the profiles of the videos of the matches are kept.
 #[async_trait]
 pub trait VideoProfiles: Send + Sync {
@@ -338,9 +347,10 @@ pub trait VideoProfiles: Send + Sync {
     /// only of this archive, the others are never read.
     async fn uses(&self) -> Result<Vec<VideoUse>, AppError>;
 
-    /// The files saved as one of `from` are the one saved as `to` from now
-    /// on, in every match, all at once; `name` kept by the ones without.
-    async fn repoint(&self, from: &[String], to: &str, name: &str) -> Result<(), AppError>;
+    /// Every `Repoint` applied, in every match, all at once or none of
+    /// them: the files saved as one of its `from` are the one saved as
+    /// its `to` from now on; `name` kept by the ones without.
+    async fn repoint_all(&self, all: &[Repoint]) -> Result<(), AppError>;
 
     /// Saves the profile of the match of team A `team_id`.
     async fn write(

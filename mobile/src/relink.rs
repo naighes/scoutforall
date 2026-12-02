@@ -12,7 +12,7 @@ use crate::{
     MobileError, Scout4All,
     video::{NewVideoFile, Sought, VideoUser, found_by_name, video_user},
 };
-use scout4all_core::video::{self, file_name};
+use scout4all_core::video::{self, Repoint, file_name};
 use std::collections::HashSet;
 
 /// A file of the videos of the archive to find again.
@@ -126,9 +126,12 @@ impl Scout4All {
     /// points to the one found, only where it is changes. A review of a
     /// video open meanwhile has the paths of before: to read again.
     pub fn relink_videos(&self, found: Vec<RelinkFound>) -> Result<(), MobileError> {
-        found
+        let uses = self.video_uses()?;
+        let all: Vec<Repoint> = found
             .into_iter()
-            .try_for_each(|one| self.repoint_video(one.missing.path, one.file.path, one.file.name))
+            .map(|one| self.repoint_of(&uses, one.missing.path, one.file.path, one.file.name))
+            .collect();
+        self.repoint_all(&all)
     }
 }
 

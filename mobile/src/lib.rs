@@ -114,7 +114,7 @@ use scout4all_core::{
     touch_edit::TouchEdit,
     training::totals::Scope as TrainingScope,
     trend::{Replay, Series, TrendPoint},
-    video::{EventRef, StoredProfile, VideoProfile, VideoProfiles, VideoUse, place},
+    video::{EventRef, Repoint, StoredProfile, VideoProfile, VideoProfiles, VideoUse, place},
 };
 use sender::{FIRST_RETRY, LAST_RETRY, UploadSender};
 use serde::{Deserialize, Serialize};
@@ -3831,11 +3831,10 @@ impl Scout4All {
             })
     }
 
-    /// The files saved as one of `from` saved as `to` in every match
-    /// (`VideoProfiles::repoint`).
-    pub(crate) fn repoint(&self, from: &[String], to: &str, name: &str) -> Result<(), MobileError> {
+    /// Every `Repoint` applied, all or none (`VideoProfiles::repoint_all`).
+    pub(crate) fn repoint_all(&self, all: &[Repoint]) -> Result<(), MobileError> {
         self.runtime
-            .block_on(self.videos.repoint(from, to, name))
+            .block_on(self.videos.repoint_all(all))
             .map_err(|e| MobileError::Failed {
                 reason: e.to_string(),
             })
