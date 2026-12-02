@@ -34,6 +34,9 @@ pub struct Removal {
     pub also: bool,
     /// the second warning shown
     pub warned: bool,
+    /// the loss for good understood, asked on the warning when a file has
+    /// no Trash: off every time
+    pub understood: bool,
 }
 
 impl Removal {
@@ -52,6 +55,7 @@ impl Removal {
             files,
             also: false,
             warned: false,
+            understood: false,
         }
     }
 
@@ -60,9 +64,27 @@ impl Removal {
         !self.files.is_empty() && !self.warned
     }
 
+    /// Whether some file goes for good: its disk has no Trash.
+    pub fn for_good(&self) -> bool {
+        self.files.iter().any(|f| !f.trash)
+    }
+
+    /// Whether the warning asks to understand before the answer.
+    pub fn asks_to_understand(&self) -> bool {
+        self.warned && self.for_good()
+    }
+
+    /// Whether the answer of the warning can be given.
+    pub fn can_delete(&self) -> bool {
+        !self.asks_to_understand() || self.understood
+    }
+
+    /// The choice of the files before the warning, the understanding on it.
     pub fn toggle(&mut self) {
-        if self.choosing() {
-            self.also = !self.also;
+        match (self.choosing(), self.asks_to_understand()) {
+            (true, _) => self.also = !self.also,
+            (false, true) => self.understood = !self.understood,
+            (false, false) => {}
         }
     }
 
@@ -74,7 +96,8 @@ impl Removal {
                 self.warned = true;
                 None
             }
-            (true, true) => Some(self.files.clone()),
+            (true, true) if self.can_delete() => Some(self.files.clone()),
+            (true, true) => None,
             (false, _) => Some(vec![]),
         }
     }
@@ -211,7 +234,7 @@ pub fn question<'a, M: Clone + 'a>(
     c: Colors,
 ) -> Element<'a, M> {
     match (removal.warned, removal.files.is_empty()) {
-        (true, _) => warning(removal, s, on_yes, on_no, c),
+        (true, _) => warning(removal, s, toggle, on_yes, on_no, c),
         (false, true) => ui::confirm_deletion(s, what, on_yes, on_no, c),
         (false, false) => ui::confirm_deletion_typed(
             s,
@@ -232,10 +255,15 @@ pub fn hints(removal: &Removal, s: &Strings) -> Vec<(String, String)> {
         false => s.delete,
     };
     [
-        Some(("Enter".to_string(), yes.to_string())),
+        removal
+            .can_delete()
+            .then(|| ("Enter".to_string(), yes.to_string())),
         removal
             .choosing()
             .then(|| ("v".to_string(), s.video_also.to_string())),
+        removal
+            .asks_to_understand()
+            .then(|| ("v".to_string(), s.video_understood_key.to_string())),
         Some(("Esc".to_string(), s.cancel.to_string())),
     ]
     .into_iter()
@@ -263,7 +291,7 @@ pub fn file_question<'a, M: Clone + 'a>(
     c: Colors,
 ) -> Element<'a, M> {
     if removal.warned {
-        return warning(removal, s, on_yes, on_no, c);
+        return warning(removal, s, toggle, on_yes, on_no, c);
     }
     let name = removal
         .files
@@ -327,6 +355,7 @@ fn told(file: &Doomed, s: &Strings) -> (String, String, Vec<String>) {
 pub fn warning<'a, M: Clone + 'a>(
     removal: &Removal,
     s: &Strings,
+    toggle: M,
     on_yes: M,
     on_no: M,
     c: Colors,
@@ -358,10 +387,18 @@ pub fn warning<'a, M: Clone + 'a>(
         .iter()
         .any(|f| f.trash)
         .then(|| ui::body(s.video_to_trash));
-    let for_good = removal.files.iter().any(|f| !f.trash).then(|| {
+    let for_good = removal.for_good().then(|| {
         ui::body(s.irreversible)
             .font(theme::fonts().bold)
             .color(c.danger)
+    });
+    let understood = removal.for_good().then(|| {
+        row![
+            ui::mark_box(removal.understood, toggle, c),
+            text(s.video_understood).size(SIZE_BODY),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
     });
     let question = ui::panel(
         None,
@@ -380,12 +417,13 @@ pub fn warning<'a, M: Clone + 'a>(
         ]
         .push(trash)
         .push(for_good)
+        .push(understood)
         .push(ui::answers_with(
             Some((theme::icons::CLOSE, s.cancel, on_no)),
             vec![],
             theme::icons::DELETE,
             s.video_delete_yes,
-            Some(on_yes),
+            removal.can_delete().then_some(on_yes),
             danger,
         ))
         .spacing(14),
@@ -450,8 +488,12 @@ mod tests {
         let mut on = Removal::of(vec![video("/a.mp4", false)]);
         on.toggle();
         assert!(on.confirm().is_none() && on.warned);
-        // not changed any more on the warning
+        // on a disk with a Trash the warning is enough, and the key is idle
+        for doomed in &mut on.files {
+            doomed.trash = true;
+        }
         on.toggle();
+        assert!(!on.understood && on.also);
         assert_eq!(on.confirm().map(|f| f.len()), Some(1));
 
         // a document of Android can't be reached from here
@@ -460,6 +502,30 @@ mod tests {
                 .files
                 .is_empty()
         );
+    }
+
+    /// Where a file goes for good, the warning asks to understand: no
+    /// answer before, and the same key says it.
+    #[test]
+    fn a_loss_for_good_is_understood_before_the_answer() {
+        let mut removal = Removal::of(vec![video("/a.mp4", false)]);
+        for doomed in &mut removal.files {
+            doomed.trash = false;
+        }
+        removal.toggle();
+        assert!(removal.confirm().is_none() && removal.warned);
+        assert!(removal.asks_to_understand() && !removal.can_delete());
+        // Enter does nothing yet
+        assert!(removal.confirm().is_none());
+        let s = crate::strings::strings(LanguageEnum::En);
+        assert!(!hints(&removal, s).iter().any(|(k, _)| k == "Enter"));
+        removal.toggle();
+        assert!(removal.also && removal.understood && removal.can_delete());
+        assert!(hints(&removal, s).iter().any(|(k, _)| k == "Enter"));
+        assert_eq!(removal.confirm().map(|f| f.len()), Some(1));
+        // taken back, the answer is off again
+        removal.toggle();
+        assert!(removal.confirm().is_none());
     }
 
     /// Where it is, what it weighs, the matches left without it, and

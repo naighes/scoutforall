@@ -11,6 +11,8 @@ import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.naighes.scout4all.core.MatchListing
@@ -132,6 +134,24 @@ class VideoRemovalTest {
         choose()
         touch(R.string.delete)
         rule.waitForText(string(R.string.video_deletion_title))
+        touch(R.string.video_understood)
+        touch(R.string.video_delete_yes)
+        rule.waitFor { removed == 1 }
+        assertFalse(file.exists())
+    }
+
+    /** Nothing goes before the loss for good is understood. */
+    @Test
+    fun theVideosGoOnlyOnceUnderstood() {
+        val file = inArchive("a.mp4")
+        val (team, match) = aMatch(file.path)
+        askMatchDeletion(team, match)
+        choose()
+        touch(R.string.delete)
+        rule.waitForText(string(R.string.video_deletion_title))
+        rule.onNodeWithText(string(R.string.video_delete_yes)).assertIsNotEnabled()
+        touch(R.string.video_understood)
+        rule.onNodeWithText(string(R.string.video_delete_yes)).assertIsEnabled()
         touch(R.string.video_delete_yes)
         rule.waitFor { removed == 1 }
         assertFalse(file.exists())
@@ -194,6 +214,7 @@ class VideoRemovalTest {
         touch(R.string.delete)
         rule.waitForText(string(R.string.video_deletion_title))
         assertEquals(1, files(team, match))
+        touch(R.string.video_understood)
         touch(R.string.video_delete_yes)
         rule.waitFor { !file.exists() }
         assertEquals(0, files(team, match))

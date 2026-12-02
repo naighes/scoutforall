@@ -171,6 +171,8 @@ internal fun deleteTooLabel(files: List<RemovableVideo>): String = stringResourc
 internal fun VideoDeletionWarning(files: List<RemovableVideo>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val error = MaterialTheme.colorScheme.error
+    // no Trash on the phone: always for good, so understood first, off every time
+    var understood by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         // wide, for the names and the paths of the files
@@ -198,11 +200,13 @@ internal fun VideoDeletionWarning(files: List<RemovableVideo>, onConfirm: () -> 
                     }
                 }
                 Text(stringResource(R.string.irreversible), color = error, fontWeight = FontWeight.Bold)
+                AlsoDelete(stringResource(R.string.video_understood), understood) { understood = it }
             }
         },
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                enabled = understood,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = error,
                     contentColor = MaterialTheme.colorScheme.onError,

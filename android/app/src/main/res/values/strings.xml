@@ -535,6 +535,7 @@
     <string name="video_outside_archive">Outside the archive</string>
     <string name="video_left_without">Left without video: %1$s</string>
     <string name="video_delete_yes">Delete the video</string>
+    <string name="video_understood">I understand: the files can\'t be taken back</string>
     <string name="video_not_deleted">These videos couldn\'t be deleted and are still where they were: %1$s</string>
     <string name="video_clip">Clip</string>
     <string name="video_clip_explained">Going to an event, the video stops by itself %1$d s after it</string>

@@ -529,6 +529,7 @@
     <string name="video_outside_archive">アーカイブの外</string>
     <string name="video_left_without">動画がなくなる試合: %1$s</string>
     <string name="video_delete_yes">動画を削除</string>
+    <string name="video_understood">ファイルは元に戻せないことを理解しました</string>
     <string name="video_not_deleted">次の動画は削除できず、元の場所に残っています: %1$s</string>
     <string name="video_clip">クリップ</string>
     <string name="video_clip_explained">イベントへ移動すると、%1$d 秒後にビデオが自動で止まります</string>

@@ -544,6 +544,7 @@
     <string name="video_outside_archive">Poza archiwum</string>
     <string name="video_left_without">Zostaną bez wideo: %1$s</string>
     <string name="video_delete_yes">Usuń wideo</string>
+    <string name="video_understood">Rozumiem: plików nie da się odzyskać</string>
     <string name="video_not_deleted">Nie usunięto tych wideo, są tam, gdzie były: %1$s</string>
     <string name="video_clip">Klip</string>
     <string name="video_clip_explained">Po przejściu do zdarzenia wideo zatrzymuje się samo %1$d s później</string>

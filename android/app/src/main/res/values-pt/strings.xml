@@ -535,6 +535,7 @@
     <string name="video_outside_archive">Fora do arquivo</string>
     <string name="video_left_without">Ficam sem vídeo: %1$s</string>
     <string name="video_delete_yes">Excluir o vídeo</string>
+    <string name="video_understood">Entendi: os arquivos não podem ser recuperados</string>
     <string name="video_not_deleted">Vídeos não excluídos, continuam onde estavam: %1$s</string>
     <string name="video_clip">Clipe</string>
     <string name="video_clip_explained">Indo a um evento, o vídeo para sozinho %1$d s depois</string>

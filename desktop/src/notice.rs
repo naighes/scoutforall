@@ -279,7 +279,10 @@ mod tests {
             ] {
                 assert_eq!(Notice::refused_or_failed(s, text).level, Level::Warning);
             }
-            assert_eq!(Notice::refused_or_failed(s, "disk full").level, Level::Error);
+            assert_eq!(
+                Notice::refused_or_failed(s, "disk full").level,
+                Level::Error
+            );
         }
     }
 }
