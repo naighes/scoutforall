@@ -1,0 +1,4 @@
+- Arquivos: mantenha equipes e partidas separadas (ex.: um por temporada ou clube), cada um com seus vídeos. Exporte um arquivo inteiro e importe-o em outro dispositivo.
+- Vídeos no arquivo: “Copiar para o arquivo”, “Reunir os vídeos”, “Localizar os vídeos” se movidos, “Copiar os vídeos para uma pasta”.
+- O app guarda o tamanho e a impressão digital de cada vídeo, lendo-os em segundo plano.
+- Após a atualização, versões anteriores não abrem seus dados nem arquivos compartilhados por esta.

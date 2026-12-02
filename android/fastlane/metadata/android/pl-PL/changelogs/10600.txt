@@ -1,0 +1,4 @@
+- Archiwa: trzymaj osobno drużyny i mecze (np. jedno na sezon lub klub), każde z własnymi nagraniami. Eksportuj całe archiwum i importuj je na innym urządzeniu.
+- Nagrania w archiwum: „Kopiuj do archiwum”, „Zbierz nagrania”, „Znajdź nagrania” po przeniesieniu, „Kopiuj nagrania do folderu”.
+- Aplikacja zapamiętuje rozmiar i odcisk każdego nagrania, czytając je w tle.
+- Po aktualizacji starsze wersje nie otworzą Twoich danych ani plików udostępnionych z tej wersji.

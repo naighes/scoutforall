@@ -1,0 +1,4 @@
+- Archivi: tieni separati squadre e partite (es. uno per stagione o società), ognuno con i suoi video. Esporta un intero archivio e importalo su un altro dispositivo.
+- Video nell'archivio: «Copia nell'archivio», «Raccogli i video», «Ricollega i video» se spostati, «Copia i video in una cartella».
+- L'app ricorda dimensione e impronta di ogni video, leggendoli in background.
+- Dopo l'aggiornamento, le versioni precedenti non aprono i tuoi dati né i file condivisi da questa.
