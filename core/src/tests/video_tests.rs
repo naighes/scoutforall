@@ -353,6 +353,7 @@ mod tests {
             start: DateTime::parse_from_rfc3339("2026-11-01T18:00:00+01:00").unwrap(),
             path: path.into(),
             name: None,
+            size: None,
         };
         let uses = [
             used(one, ".videos/a.mp4"),

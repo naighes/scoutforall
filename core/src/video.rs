@@ -272,6 +272,8 @@ pub struct VideoUse {
     pub path: String,
     /// as the user named it, when told
     pub name: Option<String>,
+    /// in bytes, when known
+    pub size: Option<u64>,
 }
 
 /// The matches among `uses` with the file of the saved path, `own` left
@@ -345,6 +347,9 @@ pub struct Repoint {
     pub from: Vec<String>,
     pub to: String,
     pub name: String,
+    /// Size of the file at `to`, when known: kept by the files that don't
+    /// know it yet.
+    pub size: Option<u64>,
     /// What the file at `to` is, when the copy told it: kept by the files
     /// there that don't know it yet.
     pub content: Option<Content>,

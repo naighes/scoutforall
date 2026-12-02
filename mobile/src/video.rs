@@ -546,11 +546,13 @@ pub(crate) struct Sought<'a> {
     /// as the user knows it
     pub names: Vec<&'a str>,
     pub taken: HashSet<&'a str>,
+    /// as saved, when known: a file of another size is another video
+    pub size: Option<u64>,
 }
 
 /// The file among `candidates` of each of `sought`: the one named as the
 /// end of the path, which a file moved keeps (`a (2).mp4` of a copy), or
-/// else as the user knows it. One wanted by two missing files, or two with
+/// else as the user knows it, of the size saved when both are known. One wanted by two missing files, or two with
 /// the same name, are left.
 pub(crate) fn found_by_name<'a>(
     sought: &[Option<Sought>],
@@ -558,7 +560,11 @@ pub(crate) fn found_by_name<'a>(
 ) -> Vec<Option<&'a NewVideoFile>> {
     let named = |sought: &Sought, name: &str| match candidates
         .iter()
-        .filter(|c| c.name == name && !sought.taken.contains(c.path.as_str()))
+        .filter(|c| {
+            c.name == name
+                && !sought.taken.contains(c.path.as_str())
+                && sought.size.zip(c.size).is_none_or(|(a, b)| a == b)
+        })
         .collect::<Vec<_>>()
         .as_slice()
     {
@@ -600,6 +606,7 @@ fn relinked(
                 path: &f.path,
                 names: f.name.as_deref().into_iter().collect(),
                 taken: files.iter().map(|f| f.path.as_str()).collect(),
+                size: f.size,
             })
         })
         .collect();
@@ -610,6 +617,7 @@ fn relinked(
             Some(c) => VideoFile {
                 path: c.path.clone(),
                 name: f.name.clone().or_else(|| Some(c.name.clone())),
+                size: f.size.or(c.size),
                 ..f.clone()
             },
             None => f.clone(),
@@ -1809,6 +1817,47 @@ pub(crate) mod tests {
         assert!(one.missing_files().is_empty());
 
         assert!(one.relink_in(&dir.path().join("nowhere")).is_err());
+    }
+
+    /// A file of another size is another video: not found again (a video
+    /// cut by the user); size not known on one side, as before; the size
+    /// is taken from the file found when it was missing.
+    #[test]
+    fn a_file_of_another_size_is_not_found_again() {
+        let file = |path: &str, size| VideoFile {
+            path: path.into(),
+            size,
+            ..VideoFile::default()
+        };
+        let candidate = |name: &str, size| NewVideoFile {
+            sha256: None,
+            size,
+            path: format!("/new/{name}"),
+            name: name.into(),
+        };
+        let files = [file("/old/a.mp4", Some(10)), file("/old/b.mp4", None)];
+        let missing: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        let found = |candidates: &[NewVideoFile]| -> Vec<(String, Option<u64>)> {
+            relinked(&files, &missing, candidates)
+                .into_iter()
+                .map(|f| (f.path, f.size))
+                .collect()
+        };
+        assert_eq!(
+            found(&[candidate("a.mp4", Some(11)), candidate("b.mp4", Some(7))]),
+            [
+                ("/old/a.mp4".into(), Some(10)),
+                ("/new/b.mp4".into(), Some(7))
+            ]
+        );
+        assert_eq!(
+            found(&[candidate("a.mp4", None), candidate("b.mp4", None)]),
+            [("/new/a.mp4".into(), Some(10)), ("/new/b.mp4".into(), None)]
+        );
+        assert_eq!(
+            found(&[candidate("a.mp4", Some(10))])[0],
+            ("/new/a.mp4".into(), Some(10))
+        );
     }
 
     /// The end of the path before the name; nothing when it isn't clear.

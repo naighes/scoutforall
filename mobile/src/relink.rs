@@ -102,6 +102,7 @@ impl Scout4All {
                         .filter(|u| matches.contains(&u.match_id))
                         .map(|u| u.path.as_str())
                         .collect(),
+                    size: users.iter().find_map(|u| u.size),
                 })
             })
             .collect();
@@ -129,7 +130,10 @@ impl Scout4All {
         let uses = self.video_uses()?;
         let all: Vec<Repoint> = found
             .into_iter()
-            .map(|one| self.repoint_of(&uses, one.missing.path, one.file.path, one.file.name, None))
+            .map(|one| Repoint {
+                size: one.file.size,
+                ..self.repoint_of(&uses, one.missing.path, one.file.path, one.file.name, None)
+            })
             .collect();
         self.repoint_all(&all)
     }
@@ -229,6 +233,40 @@ mod tests {
         assert_eq!(app.missing_videos().unwrap().len(), 3);
         assert!(saved(&app, &team, &one).contains(&to));
         assert!(saved(&app, &other_team, &two).contains(&to));
+    }
+
+    /// Two files of the same name told apart by the size: each folder finds
+    /// its own, a cut one is not found, the size missing is filled in.
+    #[test]
+    fn the_size_tells_the_files_of_the_same_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let old = tempfile::tempdir().unwrap();
+        let new = tempfile::tempdir().unwrap();
+        let sized = |folder: &str, size| NewVideoFile {
+            size: Some(size),
+            ..named(&old.path().join(folder).join("g.mp4"))
+        };
+        add(&app, &team, &m, &[sized("1", 1), sized("2", 2)]);
+        let cut = new.path().join("g.mp4");
+        std::fs::write(&cut, b"xyz").unwrap();
+        let candidates = app.video_candidates(new.path()).unwrap();
+        assert_eq!(candidates[0].size, Some(3));
+        let plan = app
+            .relink_plan(app.missing_videos().unwrap(), candidates)
+            .unwrap();
+        assert!(plan.found.is_empty());
+
+        std::fs::write(&cut, b"y").unwrap();
+        let candidates = app.video_candidates(new.path()).unwrap();
+        let plan = app
+            .relink_plan(app.missing_videos().unwrap(), candidates)
+            .unwrap();
+        let [found] = plan.found.as_slice() else {
+            panic!("one found: {:?}", plan.found);
+        };
+        assert_eq!(found.missing.path, sized("1", 1).path);
+        assert_eq!(plan.left.len(), 1);
     }
 
     /// A document of Android is told with the others: the app drops the

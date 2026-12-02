@@ -196,6 +196,7 @@ impl Scout4All {
                 .collect(),
             to: copy,
             name,
+            size: None,
             content,
         }
     }

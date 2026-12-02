@@ -49,7 +49,7 @@ impl VideoProfiles for SqliteVideoProfiles {
     async fn uses(&self) -> Result<Vec<VideoUse>, AppError> {
         self.0.read(|tx| {
             tx.prepare(
-                "SELECT m.id, a.name, coalesce(b.name, m.team_b_name, ''), m.start, f.path, f.name
+                "SELECT m.id, a.name, coalesce(b.name, m.team_b_name, ''), m.start, f.path, f.name, f.size
                  FROM match_video_files f
                  JOIN matches m ON m.id = f.match_id
                  JOIN teams a ON a.id = m.team_a
@@ -67,6 +67,9 @@ impl VideoProfiles for SqliteVideoProfiles {
                             start: r.get::<_, Sql<DateTime<FixedOffset>>>(3)?.0,
                             path: r.get(4)?,
                             name: r.get(5)?,
+                            size: r
+                                .get::<_, Option<i64>>(6)?
+                                .and_then(|s| u64::try_from(s).ok()),
                         })
                     })?
                     .collect::<Result<Vec<_>, _>>()
@@ -80,9 +83,14 @@ impl VideoProfiles for SqliteVideoProfiles {
             all.iter().try_for_each(|one| {
                 one.from.iter().try_for_each(|path| {
                     tx.execute(
-                        "UPDATE match_video_files SET path = ?2, name = coalesce(name, ?3)
-                         WHERE path = ?1",
-                        params![path, one.to, one.name],
+                        "UPDATE match_video_files SET path = ?2, name = coalesce(name, ?3),
+                         size = coalesce(size, ?4) WHERE path = ?1",
+                        params![
+                            path,
+                            one.to,
+                            one.name,
+                            one.size.and_then(|s| i64::try_from(s).ok())
+                        ],
                     )
                     .map(|_| ())
                     .map_err(sqlite)

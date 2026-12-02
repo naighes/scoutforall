@@ -628,6 +628,7 @@ mod tests {
             from: vec![from.into()],
             to: to.into(),
             name: "moved.mp4".into(),
+            size: None,
             content: None,
         }
     }
