@@ -188,7 +188,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
                 // the disk is for the video while it plays
-                app.identities.pause(isPlaying)
+                app.identities.playing(isPlaying)
             }
         })
         viewModelScope.launch {
@@ -205,7 +205,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
     }
 
     override fun onCleared() {
-        app.identities.pause(false)
+        app.identities.playing(false)
         player.release()
     }
 
@@ -605,11 +605,13 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                 return null
             }
             val done = mutableListOf<Pair<Wanted, Copied>>()
-            for ((i, file) in wanted.withIndex()) {
-                copying = CopyProgress(i, wanted.size, 0)
-                val result = copyIntoArchive(app, file, { stopCopy }) { copying = CopyProgress(i, wanted.size, it) }
-                if (result == Copied.Cancelled) break
-                done += file to result
+            app.identities.copying {
+                for ((i, file) in wanted.withIndex()) {
+                    copying = CopyProgress(i, wanted.size, 0)
+                    val result = copyIntoArchive(app, file, { stopCopy }) { copying = CopyProgress(i, wanted.size, it) }
+                    if (result == Copied.Cancelled) break
+                    done += file to result
+                }
             }
             return done
         } finally {

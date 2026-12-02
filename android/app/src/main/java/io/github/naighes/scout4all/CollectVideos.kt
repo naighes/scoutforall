@@ -97,15 +97,17 @@ class CollectModel : ViewModel() {
             val copied = mutableListOf<String>()
             val failed = mutableListOf<Pair<String, String?>>()
             var cancelled = false
-            for ((i, file) in found.withIndex()) {
-                state = Collect.Running(CopyProgress(i, found.size, 0))
-                val result = collectOne(app, file) { state = Collect.Running(CopyProgress(i, found.size, it)) }
-                when (result) {
-                    is Copied.Done -> copied += file.name
-                    is Copied.Failed -> failed += file.name to result.why
-                    Copied.Cancelled -> cancelled = true
+            app.identities.copying {
+                for ((i, file) in found.withIndex()) {
+                    state = Collect.Running(CopyProgress(i, found.size, 0))
+                    val result = collectOne(app, file) { state = Collect.Running(CopyProgress(i, found.size, it)) }
+                    when (result) {
+                        is Copied.Done -> copied += file.name
+                        is Copied.Failed -> failed += file.name to result.why
+                        Copied.Cancelled -> cancelled = true
+                    }
+                    if (cancelled) break
                 }
-                if (cancelled) break
             }
             state = Collect.Over(copied, failed, asked.summary.missing, cancelled)
         }

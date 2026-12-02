@@ -9,6 +9,7 @@ import io.github.naighes.scout4all.core.MobileException
 import io.github.naighes.scout4all.core.PendingFile
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,13 +25,14 @@ import kotlinx.coroutines.launch
  * of the archive are read by the core; the documents (`content://`) only
  * the app opens, so it reads them and tells the core what it saw, with the
  * file as it was before and after (a file that changed meanwhile is not
- * saved). Alive with the app only: [stop] when it leaves the screen,
+ * saved). It waits while a video plays or a copy runs. Alive with the app only: [stop] when it leaves the screen,
  * [start] when it is back. */
 internal class IdentityJob(private val app: Scout4AllApplication) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile private var stopped = true
-    @Volatile private var paused = false
+    @Volatile private var playing = false
+    private val copies = AtomicInteger(0)
     private var running: Job? = null
     private var asked = false
 
@@ -58,11 +60,26 @@ internal class IdentityJob(private val app: Scout4AllApplication) {
         running = scope.launch { pass() }
     }
 
-    /** Whether the disk is needed by something else (a video playing): the
-     * read waits, the file in the middle of it kept open. */
-    fun pause(paused: Boolean) {
-        this.paused = paused
+    /** Whether a video plays: the disk is for it, the read waits (the file
+     * in the middle of it kept open). */
+    fun playing(playing: Boolean) {
+        this.playing = playing
     }
+
+    /** `copy` done with the read waiting, as while a video plays: the copies
+     * read the files themselves. Counted, so that the end of one, or of the
+     * playing, doesn't let the job go while another copy is running. */
+    suspend fun <T> copying(copy: suspend () -> T): T {
+        copies.incrementAndGet()
+        return try {
+            copy()
+        } finally {
+            copies.decrementAndGet()
+        }
+    }
+
+    /** Whether something else needs the disk. */
+    private val paused: Boolean get() = playing || copies.get() > 0
 
     /** The read ends at the next block; nothing is written. */
     fun stop() {

@@ -246,26 +246,28 @@ class CopyOutModel : ViewModel() {
                 state = short
                 return@launch
             }
-            for ((i, file) in found.withIndex()) {
-                state = CopyOut.Running(CopyProgress(i, found.size, 0))
-                try {
-                    val (name, content) = withContext(Dispatchers.IO) {
-                        folder.take(file, { stop }) { state = CopyOut.Running(CopyProgress(i, found.size, it)) }
+            app.identities.copying {
+                for ((i, file) in found.withIndex()) {
+                    state = CopyOut.Running(CopyProgress(i, found.size, 0))
+                    try {
+                        val (name, content) = withContext(Dispatchers.IO) {
+                            folder.take(file, { stop }) { state = CopyOut.Running(CopyProgress(i, found.size, it)) }
+                        }
+                        // what the file in the archive is, read to copy it: a help to find it again,
+                        // so a failure to keep it doesn't undo the copy
+                        runCatching { app.core { it.saveVideoIdentity(file.path, content.size.toULong(), content.digest) } }
+                        copied++
+                        if (name != file.name) renamed += file.name to name
+                    } catch (_: CopyStopped) {
+                        cancelled = true
+                        break
+                    } catch (_: Mismatch) {
+                        failed += file.name to null
+                    } catch (e: IOException) {
+                        failed += file.name to why(e)
+                    } catch (e: RuntimeException) {
+                        failed += file.name to why(e)
                     }
-                    // what the file in the archive is, read to copy it: a help to find it again,
-                    // so a failure to keep it doesn't undo the copy
-                    runCatching { app.core { it.saveVideoIdentity(file.path, content.size.toULong(), content.digest) } }
-                    copied++
-                    if (name != file.name) renamed += file.name to name
-                } catch (_: CopyStopped) {
-                    cancelled = true
-                    break
-                } catch (_: Mismatch) {
-                    failed += file.name to null
-                } catch (e: IOException) {
-                    failed += file.name to why(e)
-                } catch (e: RuntimeException) {
-                    failed += file.name to why(e)
                 }
             }
             state = CopyOut.Over(copied, renamed, failed, asked.missing, cancelled)

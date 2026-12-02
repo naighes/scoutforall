@@ -4,6 +4,11 @@ import android.net.Uri
 import io.github.naighes.scout4all.core.MatchSide
 import io.github.naighes.scout4all.core.NewVideoFile
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -85,6 +90,36 @@ class IdentityJobTest {
         untilIdle()
         assertEquals(0, opened)
         assertEquals(listOf<Pair<ULong?, String?>>(99UL to null, 7UL to A_VIDEO), identities(team, match))
+        app.stopIdentifying()
+    }
+
+    /** While a copy runs nothing is read, even when a video plays and stops
+     * meanwhile; once it ends, the job goes on. */
+    @Test
+    fun nothingIsReadWhileACopyRuns() {
+        val (team, match) = aMatch(NewVideoFile(document, "d.mp4"))
+        var opened = 0
+        DocumentsOfTest.onOpen = { opened++ }
+        val started = CompletableDeferred<Unit>()
+        val copied = CompletableDeferred<Unit>()
+        val copy = CoroutineScope(Dispatchers.IO).launch {
+            app.identities.copying {
+                started.complete(Unit)
+                copied.await()
+            }
+        }
+        runBlocking { started.await() }
+        app.identities.playing(true)
+        app.identities.playing(false)
+        app.identifyVideos()
+        Thread.sleep(300)
+        assertEquals(0, opened)
+        assertEquals(listOf<String?>(null), identities(team, match).map { it.second })
+
+        copied.complete(Unit)
+        runBlocking { copy.join() }
+        untilIdle()
+        assertEquals(listOf<Pair<ULong?, String?>>(7UL to A_VIDEO), identities(team, match))
         app.stopIdentifying()
     }
 
