@@ -76,6 +76,10 @@ impl ClipMargins {
 pub struct NewVideoFile {
     pub path: String,
     pub name: String,
+    /// how many bytes it has, when known: what tells a video from another
+    /// of the same name
+    #[uniffi(default = None)]
+    pub size: Option<u64>,
 }
 
 /// A file of the video, in the order played.
@@ -507,6 +511,7 @@ impl Scout4All {
                 path.to_str()?;
                 Some(NewVideoFile {
                     name: path.file_name()?.to_str()?.to_string(),
+                    size: path.metadata().ok().map(|m| m.len()),
                     path: video::stored_path(archive, &path),
                 })
             })
@@ -716,6 +721,7 @@ impl VideoReview {
                 path: f.path.clone(),
                 name: Some(f.name.clone()),
                 start: video::start_from_name(Path::new(&f.name), offset),
+                size: f.size,
                 ..Default::default()
             })
             .collect();
@@ -1600,6 +1606,7 @@ pub(crate) mod tests {
 
     fn file(path: &str) -> NewVideoFile {
         NewVideoFile {
+            size: None,
             path: format!("content://docs/document/{path}"),
             name: path.to_string(),
         }
@@ -1657,6 +1664,39 @@ pub(crate) mod tests {
         assert_eq!(again.files().len(), 1);
     }
 
+    /// The size of a file is kept when it is added, and told for the
+    /// candidates of a folder: what tells two videos of one name apart.
+    #[test]
+    fn the_size_of_the_files_added_and_of_the_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, team, m) = imported(&dir);
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("GOPR0001.mp4"), b"12345").unwrap();
+
+        let candidates = app.video_candidates(folder.path()).unwrap();
+        assert_eq!(
+            candidates.iter().map(|c| c.size).collect::<Vec<_>>(),
+            [Some(5)]
+        );
+
+        let review = app.video_review(team, m, MatchSide::A, None).unwrap();
+        let unknown = NewVideoFile {
+            size: None,
+            path: "/elsewhere/b.mp4".into(),
+            name: "b.mp4".into(),
+        };
+        review
+            .add_files(vec![candidates[0].clone(), unknown], 0)
+            .unwrap();
+        let sizes: Vec<Option<u64>> = review
+            .state()
+            .profile
+            .iter()
+            .flat_map(|p| p.files.iter().map(|f| f.size))
+            .collect();
+        assert_eq!(sizes, [Some(5), None]);
+    }
+
     /// The missing files of the match found by name in the folder chosen:
     /// only their paths changed, the other match using one left as it was.
     #[test]
@@ -1667,6 +1707,7 @@ pub(crate) mod tests {
         let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let at = |dir: &tempfile::TempDir, name: &str| dir.path().join(name).display().to_string();
         let added = |name: &str| NewVideoFile {
+            size: None,
             path: at(&old, name),
             name: name.to_string(),
         };
@@ -1739,6 +1780,7 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let there = |path: &str, name: &str| NewVideoFile {
+            size: None,
             path: path.to_string(),
             name: name.to_string(),
         };
@@ -1821,6 +1863,7 @@ pub(crate) mod tests {
         };
         let told = |name: &str| {
             vec![NewVideoFile {
+                size: None,
                 path: document.to_string(),
                 name: name.to_string(),
             }]
@@ -1852,6 +1895,7 @@ pub(crate) mod tests {
             "/videos/b.mp4"
         };
         let new = |path: &str| NewVideoFile {
+            size: None,
             path: path.to_string(),
             name: file_name(path),
         };
@@ -1912,6 +1956,7 @@ pub(crate) mod tests {
         review
             .add_files(
                 vec![NewVideoFile {
+                    size: None,
                     path: path.clone(),
                     name: file_name(&path),
                 }],

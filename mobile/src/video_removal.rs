@@ -165,6 +165,7 @@ mod tests {
         let files = paths
             .iter()
             .map(|p| NewVideoFile {
+                size: None,
                 path: p.to_string(),
                 name: file_name(p),
             })

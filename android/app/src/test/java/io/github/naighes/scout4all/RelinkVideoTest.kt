@@ -27,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 private const val AUTHORITY = "folders.test"
 private const val FOUND = "20261025 175500.mp4"
 private const val GONE = "20261025 190000.mp4"
+private const val FOUND_SIZE = 4096L
 
 /** A folder of documents: a video, and a folder named as the other one. */
 class FolderOfTest : ContentProvider() {
@@ -44,6 +45,7 @@ class FolderOfTest : ContentProvider() {
                     Document.COLUMN_DOCUMENT_ID to id,
                     Document.COLUMN_DISPLAY_NAME to name,
                     Document.COLUMN_MIME_TYPE to type,
+                    Document.COLUMN_SIZE to FOUND_SIZE.takeIf { id == "found" },
                 )
                 addRow(columns.map { row[it] })
             }
@@ -75,6 +77,14 @@ class RelinkVideoTest {
         android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
         "600000",
     )
+
+    /** The files of a folder come with their size, none when the folder
+     * doesn't tell: what tells two videos of one name apart. */
+    @Test
+    fun theCandidatesCarryTheirSize() {
+        val files = filesOfFolder(app, tree)
+        assertEquals(listOf(FOUND to FOUND_SIZE.toULong()), files.map { it.name to it.size })
+    }
 
     /** A match with the files `names`, none of them there. */
     private fun aMatch(vararg names: String): Pair<String, String> {

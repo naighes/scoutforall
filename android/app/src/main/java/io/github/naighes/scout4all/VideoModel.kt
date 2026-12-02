@@ -530,8 +530,10 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                 keepWritable(context, uri)
             }
         }
-        val new = uris.map { NewVideoFile(it.toString(), displayName(context, it)) }
         viewModelScope.launch {
+            val new = withContext(Dispatchers.IO) {
+                uris.map { NewVideoFile(it.toString(), displayName(context, it), sizeOf(context, it.toString())?.toULong()) }
+            }
             told = emptyList()
             when (copy) {
                 false -> add(new, emptyList())
@@ -541,7 +543,7 @@ class VideoModel(private val app: Scout4AllApplication, private val request: Vid
                     val wanted = new.filter { it.path !in there }.map { Wanted(it.path, it.name) }
                     val done = copyAll(wanted) ?: return@launch
                     val copied = done.mapNotNull { (file, result) ->
-                        (result as? Copied.Done)?.let { file to NewVideoFile(it.path, file.name) }
+                        (result as? Copied.Done)?.let { file to NewVideoFile(it.path, file.name, new.firstOrNull { n -> n.path == file.source }?.size) }
                     }
                     // two of the same content: one copy, added once
                     add(copied.map { it.second }.distinctBy { it.path }, copied.map { it.first })

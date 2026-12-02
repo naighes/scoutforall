@@ -120,6 +120,7 @@ mod tests {
         let elsewhere = tempfile::tempdir().unwrap();
         std::fs::write(elsewhere.path().join("out.mp4"), b"outside").unwrap();
         let files = [held.join("in.mp4"), elsewhere.path().join("out.mp4")].map(|p| NewVideoFile {
+            size: None,
             path: p.display().to_string(),
             name: "named by the user.mp4".into(),
         });

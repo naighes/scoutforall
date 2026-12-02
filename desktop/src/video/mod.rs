@@ -1715,6 +1715,7 @@ impl VideoScreen {
                         .map(|n| n.to_string_lossy().into_owned()),
                     path: stored,
                     start: video::start_from_name(path, offset),
+                    size: path.metadata().ok().map(|m| m.len()),
                     ..Default::default()
                 };
                 (file, copy)

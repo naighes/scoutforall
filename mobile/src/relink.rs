@@ -143,6 +143,7 @@ mod tests {
 
     fn named(path: &std::path::Path) -> NewVideoFile {
         NewVideoFile {
+            size: None,
             path: path.display().to_string(),
             name: file_name(&path.display().to_string()),
         }
@@ -236,6 +237,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (app, team, m) = imported(&dir);
         let document = |name: &str| NewVideoFile {
+            size: None,
             path: format!("content://docs/document/{name}"),
             name: "a.mp4".into(),
         };
