@@ -47,6 +47,7 @@ class WritableFolderTest : ContentProvider() {
                     Document.COLUMN_DOCUMENT_ID to f.name,
                     Document.COLUMN_DISPLAY_NAME to f.name,
                     Document.COLUMN_MIME_TYPE to "video/mp4",
+                    Document.COLUMN_FLAGS to if (renames) Document.FLAG_SUPPORTS_RENAME else 0,
                     OpenableColumns.SIZE to f.length(),
                 )
                 addRow(columns.map { row[it] })
@@ -82,6 +83,9 @@ class WritableFolderTest : ContentProvider() {
 
         /** what a test does as a document is opened */
         var onOpen: () -> Unit = {}
+
+        /** whether the provider lets its documents be renamed */
+        var renames = true
     }
 }
 
@@ -101,6 +105,7 @@ class CopyOutVideosTest {
             mkdirs()
         }
         WritableFolderTest.onOpen = {}
+        WritableFolderTest.renames = true
         Robolectric.setupContentProvider(WritableFolderTest::class.java, AUTHORITY)
     }
 
@@ -205,6 +210,20 @@ class CopyOutVideosTest {
         File(WritableFolderTest.folder, VIDEO).writeText("a video")
         run()
         done()
+    }
+
+    /** A provider that doesn't rename is told before any file: nothing is
+     * written, the probe left no trace. */
+    @Test
+    fun notStartedInAFolderThatDoesNotRename() {
+        aVideoInTheArchive()
+        WritableFolderTest.renames = false
+        show()
+
+        run()
+        said(app.getString(R.string.copy_out_no_rename))
+
+        assertEquals(emptyList<String>(), copied())
     }
 
     @Test

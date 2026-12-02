@@ -526,6 +526,7 @@
     <string name="video_copy_files">Skopiuj te pliki do archiwum</string>
     <string name="video_copying">Kopiowanie do archiwum: %1$d%% (plik %2$d z %3$d)</string>
     <string name="video_copy_no_space">Za mało miejsca na kopię: potrzeba %1$s, wolne %2$s.</string>
+    <string name="copy_out_no_rename">Ten folder nie pozwala zmieniać nazw plików, więc nic nie skopiowano. Wybierz inny folder.</string>
     <string name="video_copy_mismatch">kopia różni się od oryginału</string>
     <string name="video_not_copied">Nie skopiowano: %1$s</string>
     <string name="video_not_copied_not_added">Nie skopiowano, więc nie dodano: %1$s</string>

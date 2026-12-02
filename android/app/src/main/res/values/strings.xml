@@ -517,6 +517,7 @@
     <string name="video_copy_files">Copy these files into the archive</string>
     <string name="video_copying">Copying into the archive: %1$d%% (file %2$d of %3$d)</string>
     <string name="video_copy_no_space">Not enough space to copy: %1$s needed, %2$s free.</string>
+    <string name="copy_out_no_rename">This folder doesn\'t allow renaming files, so nothing was copied. Choose another folder.</string>
     <string name="video_copy_mismatch">the copy differs from the original</string>
     <string name="video_not_copied">Not copied: %1$s</string>
     <string name="video_not_copied_not_added">Not copied, so not added: %1$s</string>

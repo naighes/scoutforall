@@ -517,6 +517,7 @@
     <string name="video_copy_files">Copiar estes arquivos para o arquivo</string>
     <string name="video_copying">Copiando para o arquivo: %1$d%% (arquivo %2$d de %3$d)</string>
     <string name="video_copy_no_space">Espaço insuficiente para copiar: são necessários %1$s, livres %2$s.</string>
+    <string name="copy_out_no_rename">Esta pasta não permite renomear ficheiros: nada foi copiado. Escolha outra pasta.</string>
     <string name="video_copy_mismatch">a cópia é diferente do original</string>
     <string name="video_not_copied">Não copiados: %1$s</string>
     <string name="video_not_copied_not_added">Não copiados, portanto não adicionados: %1$s</string>

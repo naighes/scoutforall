@@ -511,6 +511,7 @@
     <string name="video_copy_files">これらのファイルをアーカイブにコピー</string>
     <string name="video_copying">アーカイブにコピー中: %1$d%%（%3$d件中%2$d件目）</string>
     <string name="video_copy_no_space">コピーする空き容量が足りません: 必要 %1$s、空き %2$s。</string>
+    <string name="copy_out_no_rename">このフォルダはファイル名の変更を許可していないため、何もコピーしませんでした。別のフォルダを選んでください。</string>
     <string name="video_copy_mismatch">コピーが元のファイルと異なります</string>
     <string name="video_not_copied">コピーできませんでした: %1$s</string>
     <string name="video_not_copied_not_added">コピーできなかったため追加していません: %1$s</string>

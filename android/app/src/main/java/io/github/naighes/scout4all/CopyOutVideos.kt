@@ -55,6 +55,10 @@ sealed interface CopyOut {
     /** not started: no room in the folder for all of them */
     data class NoSpace(val needed: Long, val free: Long) : CopyOut
 
+    /** The folder doesn't let its files be renamed, and a copy is written
+     * under a temporary name first: nothing is copied. */
+    data object NoRename : CopyOut
+
     data class Failed(val why: String) : CopyOut
 }
 
@@ -91,6 +95,29 @@ private class Folder(private val app: Scout4AllApplication, private val tree: Ur
         null
     } catch (_: RuntimeException) {
         null
+    }
+
+    /** Whether the provider of the folder renames its files, asked of a file
+     * made there only for it; yes when it can't be asked (the copy then
+     * fails on its own). */
+    fun renames(): Boolean = try {
+        DocumentsContract.createDocument(resolver, root, ANY_TYPE, "rename$PART")?.let { probe ->
+            try {
+                resolver.query(probe, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use {
+                    if (it.moveToFirst()) {
+                        it.getInt(0) and DocumentsContract.Document.FLAG_SUPPORTS_RENAME != 0
+                    } else {
+                        null
+                    }
+                }
+            } finally {
+                runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+            }
+        } ?: true
+    } catch (_: IOException) {
+        true
+    } catch (_: RuntimeException) {
+        true
     }
 
     /** The bytes of `files` not in the folder already: a file of the name,
@@ -192,16 +219,16 @@ class CopyOutModel : ViewModel() {
             val failed = mutableListOf<Pair<String, String?>>()
             var cancelled = false
             val folder: Folder
-            val short: CopyOut.NoSpace?
+            val short: CopyOut?
             try {
                 withContext(Dispatchers.IO) {
                     val chosen = Folder(app, tree).also { it.clean() }
                     val free = chosen.free()
                     val needed = free?.let { chosen.needed(found) }
-                    chosen to if (free != null && needed != null && needed > free) {
-                        CopyOut.NoSpace(needed, free)
-                    } else {
-                        null
+                    chosen to when {
+                        !chosen.renames() -> CopyOut.NoRename
+                        free != null && needed != null && needed > free -> CopyOut.NoSpace(needed, free)
+                        else -> null
                     }
                 }.let { (chosen, missing) ->
                     folder = chosen
@@ -274,6 +301,8 @@ fun CopyOutDialog(model: CopyOutModel) {
         )
         is CopyOut.Over -> SaidDialog(title, overSaid(s), onClose = model::close)
         is CopyOut.NoSpace -> SaidDialog(title, listOf(noSpaceSaid(s)), onClose = model::close)
+        is CopyOut.NoRename ->
+            SaidDialog(title, listOf(Notice.error(stringResource(R.string.copy_out_no_rename))), onClose = model::close)
         is CopyOut.Failed -> SaidDialog(title, listOf(Notice.error(s.why)), onClose = model::close)
     }
 }
