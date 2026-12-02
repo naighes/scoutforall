@@ -1,6 +1,7 @@
 package io.github.naighes.scout4all
 
 import android.net.Uri
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,7 +39,11 @@ class CollectVideosTest {
         rule.waitForText(string(R.string.local_archive_in_use))
     }
 
-    private fun touch(id: Int) = rule.onNodeWithText(string(id)).performClick()
+    /** The action is in the menu of the open archive, the only one with it. */
+    private fun touch(id: Int) {
+        rule.onNode(hasContentDescription(string(R.string.more_actions), substring = true)).performClick()
+        rule.onNodeWithText(string(id)).performClick()
+    }
 
     private fun aMatch(vararg files: Pair<String, String>): Pair<String, String> {
         val team = saveNationalTeam()

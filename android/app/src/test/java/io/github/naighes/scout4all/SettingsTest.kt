@@ -2,6 +2,7 @@ package io.github.naighes.scout4all
 
 import android.content.Context
 import android.telephony.TelephonyManager
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -100,7 +101,8 @@ class BareBuildTest {
     @Test
     fun theExportOfAnArchiveNamesNoChoiceAboutTheStatistics() {
         rule.setContent { Scout4AllTheme { LocalArchivesScreen(onBack = {}) } }
-        rule.waitForText(string(R.string.export_local_archive))
+        rule.waitForText(string(R.string.local_archive_in_use))
+        rule.onNode(hasContentDescription(string(R.string.more_actions), substring = true)).performClick()
         rule.onNode(hasText(string(R.string.export_local_archive)) and hasClickAction()).performClick()
         rule.waitForText(string(R.string.export_holds))
         rule.onNodeWithText(string(R.string.export_left_out_without_statistics)).assertExists()

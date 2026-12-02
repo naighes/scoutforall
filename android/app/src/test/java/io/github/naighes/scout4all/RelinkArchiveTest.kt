@@ -2,6 +2,7 @@ package io.github.naighes.scout4all
 
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -51,7 +52,12 @@ class RelinkArchiveTest {
         rule.waitForText(string(R.string.local_archive_in_use))
     }
 
-    private fun touch(id: Int) = rule.onNodeWithText(string(id)).performClick()
+    private fun touch(id: Int) {
+        if (id == R.string.relink_archive) {
+            rule.onNode(hasContentDescription(string(R.string.more_actions), substring = true)).performClick()
+        }
+        rule.onNodeWithText(string(id)).performClick()
+    }
 
     /** the name, then the match it is of */
     private fun stillMissing(name: String) =

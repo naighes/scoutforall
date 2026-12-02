@@ -11,6 +11,7 @@ import android.provider.DocumentsContract
 import android.text.format.Formatter
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -119,7 +120,11 @@ class CopyOutVideosTest {
         rule.waitForText(string(R.string.local_archive_in_use))
     }
 
-    private fun touch(id: Int) = rule.onNodeWithText(string(id)).performClick()
+    /** The action is in the menu of the open archive, the only one with it. */
+    private fun touch(id: Int) {
+        rule.onNode(hasContentDescription(string(R.string.more_actions), substring = true)).performClick()
+        rule.onNodeWithText(string(id)).performClick()
+    }
 
     private fun said(text: String) = rule.waitFor {
         rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()

@@ -1,6 +1,7 @@
 package io.github.naighes.scout4all
 
 import android.text.format.Formatter
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -39,7 +40,11 @@ class LocalArchivesTest {
 
     private fun write(text: String) = rule.onNode(hasSetTextAction()).performTextReplacement(text)
 
-    private fun icon(action: Int, name: String) = rule.onNodeWithContentDescription("${string(action)}: $name")
+    /** The entry of the menu of the archive `name`, which is opened. */
+    private fun entry(action: Int, name: String): SemanticsNodeInteraction {
+        rule.onNodeWithContentDescription("${string(R.string.more_actions)}: $name").performClick()
+        return rule.onNodeWithText(string(action))
+    }
 
     /** What the config of the app remembers. */
     private fun remembered() = File(app.filesDir, "scout4all/config.json").takeIf { it.exists() }?.readText().orEmpty()
@@ -49,8 +54,6 @@ class LocalArchivesTest {
         show()
         rule.waitForText(string(R.string.local_archive_in_use))
         // the default one keeps its name and stays
-        icon(R.string.rename_local_archive, main()).assertDoesNotExist()
-        icon(R.string.delete_local_archive, main()).assertDoesNotExist()
 
         new()
         write("Beach")
@@ -60,11 +63,41 @@ class LocalArchivesTest {
         // not opened by itself
         assertEquals(0, (app as TestApplication).startedAgain)
 
-        icon(R.string.rename_local_archive, "Beach").performClick()
+        entry(R.string.rename_local_archive, "Beach").performClick()
         write("Under 16")
         rule.onNode(hasSetTextAction()).performImeAction()
         rule.waitForText("Under 16")
         assertEquals(listOf(main(), "Under 16"), names())
+    }
+
+    /** Each archive has its own menu: the open one its videos and its
+     * export, no renaming nor deletion for the default one; the others
+     * their name and deletion, and nothing of the videos. */
+    @Test
+    fun theMenuOfEachArchiveHasItsOwnActions() {
+        core { it.createLocalArchive("Beach") }
+        show()
+        rule.waitForText("Beach")
+        val actions = listOf(
+            R.string.export_local_archive, R.string.collect_videos, R.string.copy_videos_out, R.string.relink_archive,
+        )
+
+        entry(R.string.export_local_archive, main()).assertExists()
+        actions.forEach { rule.onNodeWithText(string(it)).assertExists() }
+        rule.onNodeWithText(string(R.string.rename_local_archive)).assertDoesNotExist()
+        rule.onNodeWithText(string(R.string.delete_local_archive)).assertDoesNotExist()
+    }
+
+    @Test
+    fun theMenuOfAnotherArchiveHasNoVideos() {
+        core { it.createLocalArchive("Beach") }
+        show()
+        rule.waitForText("Beach")
+
+        entry(R.string.rename_local_archive, "Beach").assertExists()
+        rule.onNodeWithText(string(R.string.delete_local_archive)).assertExists()
+        listOf(R.string.export_local_archive, R.string.collect_videos, R.string.copy_videos_out, R.string.relink_archive)
+            .forEach { rule.onNodeWithText(string(it)).assertDoesNotExist() }
     }
 
     @Test
@@ -118,7 +151,7 @@ class LocalArchivesTest {
         rule.waitForText("Beach")
         val confirm = hasText(string(R.string.delete_local_archive)) and hasClickAction()
 
-        icon(R.string.delete_local_archive, "Beach").performClick()
+        entry(R.string.delete_local_archive, "Beach").performClick()
         // asked once its videos are counted
         rule.waitForText(string(R.string.delete_local_archive_name, "Beach"))
         listOf("", "Beac").forEach { written ->
@@ -146,13 +179,13 @@ class LocalArchivesTest {
         show()
         rule.waitForText("Beach")
 
-        icon(R.string.delete_local_archive, "Beach").performClick()
+        entry(R.string.delete_local_archive, "Beach").performClick()
         val size = Formatter.formatShortFileSize(app, 2000)
         val gone = app.resources.getQuantityString(R.plurals.delete_local_archive_videos, 2, 2, size)
         rule.waitForText(gone, substring = true)
         touch(string(R.string.cancel))
 
-        icon(R.string.delete_local_archive, "Indoor").performClick()
+        entry(R.string.delete_local_archive, "Indoor").performClick()
         rule.waitForText(string(R.string.delete_local_archive_no_videos), substring = true)
     }
 

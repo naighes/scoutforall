@@ -48,10 +48,13 @@ fun Menu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable C
  * edit, delete), so that the bar keeps the ones in use. `content` gets what
  * closes the menu, to call once an entry is chosen. */
 @Composable
-fun MoreMenu(content: @Composable ColumnScope.(close: () -> Unit) -> Unit) = Box {
+fun MoreMenu(
+    description: String = stringResource(R.string.more_actions),
+    content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+) = Box {
     var open by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
-        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions))
+        Icon(Icons.Filled.MoreVert, contentDescription = description)
     }
     Menu(expanded = open, onDismissRequest = { open = false }) { content { open = false } }
 }

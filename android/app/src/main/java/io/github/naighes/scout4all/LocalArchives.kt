@@ -2,7 +2,6 @@ package io.github.naighes.scout4all
 
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -155,24 +155,11 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
                             onClick = { open(archive) },
                             onRename = { naming = archive.id },
                             onDelete = { deleting = archive.id },
+                            onExport = { export.ask(app) },
+                            onCollect = { collect.ask(app) },
+                            onCopyOut = { copyOut.ask(app) },
+                            onRelink = { relink.ask(app) },
                         )
-                        // under the open one only: the others are never read
-                        if (archive.open) {
-                            FlowRow(Modifier.padding(horizontal = 12.dp)) {
-                                TextButton(onClick = { export.ask(app) }) {
-                                    Text(stringResource(R.string.export_local_archive))
-                                }
-                                TextButton(onClick = { collect.ask(app) }) {
-                                    Text(stringResource(R.string.collect_videos))
-                                }
-                                TextButton(onClick = { copyOut.ask(app) }) {
-                                    Text(stringResource(R.string.copy_videos_out))
-                                }
-                                TextButton(onClick = { relink.ask(app) }) {
-                                    Text(stringResource(R.string.relink_archive))
-                                }
-                            }
-                        }
                     }
                 }
                 naming?.let { id ->
@@ -212,26 +199,37 @@ fun LocalArchivesScreen(onBack: () -> Unit) {
     }
 }
 
+/** One archive: touched, it opens. Everything else about it is in its own
+ * menu, so that it is clear whose it is: renaming and deleting, and, for the
+ * open one only (the others are never read), its export and its videos. */
 @Composable
 private fun ArchiveRow(
     archive: LocalArchiveEntry,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onExport: () -> Unit,
+    onCollect: () -> Unit,
+    onCopyOut: () -> Unit,
+    onRelink: () -> Unit,
 ) = BoxRow(
     onClick = onClick,
     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
     head = { Initials(archive.name.take(1).uppercase()) },
     tail = {
-        Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (archive.id != null) {
-                IconButton(onClick = onRename) {
-                    Icon(Icons.Filled.Edit, contentDescription = "${stringResource(R.string.rename_local_archive)}: ${archive.name}")
+        // the default one is not renamed, and is open when nothing else is
+        if (archive.id != null || archive.open) {
+            MoreMenu("${stringResource(R.string.more_actions)}: ${archive.name}") { close ->
+                if (archive.id != null) {
+                    MenuEntry(stringResource(R.string.rename_local_archive), Icons.Filled.Edit, close, onRename)
                 }
-                if (!archive.open) {
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Filled.Delete, contentDescription = "${stringResource(R.string.delete_local_archive)}: ${archive.name}")
-                    }
+                if (archive.open) {
+                    MenuEntry(stringResource(R.string.export_local_archive), painterResource(R.drawable.ic_save), close, onExport)
+                    MenuEntry(stringResource(R.string.collect_videos), painterResource(R.drawable.ic_import), close, onCollect)
+                    MenuEntry(stringResource(R.string.copy_videos_out), painterResource(R.drawable.ic_video), close, onCopyOut)
+                    MenuEntry(stringResource(R.string.relink_archive), Icons.Filled.Search, close, onRelink)
+                } else if (archive.id != null) {
+                    MenuEntry(stringResource(R.string.delete_local_archive), Icons.Filled.Delete, close, onDelete)
                 }
             }
         }
