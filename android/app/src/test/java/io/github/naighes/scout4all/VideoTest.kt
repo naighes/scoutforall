@@ -488,8 +488,9 @@ class VideoLayoutTest(private val screen: Size) {
         val request = aceClips(team, match)
         rule.setContent { Scout4AllTheme { VideoScreen(request, onBack = {}) } }
         rule.waitForText(string(R.string.clip_before))
-        // turned, under the video that a touch shows and hides
-        rule.onNodeWithTag("strip", useUnmergedTree = true).assertExists()
+        // turned, under the video that a touch shows and hides; drawn once
+        // the length of the video is read, off the main thread
+        rule.waitFor { rule.onAllNodesWithTag("strip", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         rule.shot("video-clips-$screen")
         assertEquals(emptyList<String>(), rule.misfits(scrolls = true) + rule.inaccessible())
     }
