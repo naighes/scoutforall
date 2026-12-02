@@ -450,6 +450,28 @@ mod tests {
         }
     }
 
+    /// A file of video with a path the app never writes is refused; the ones
+    /// it writes (also with the folder of the homonyms) are not.
+    #[tokio::test]
+    async fn a_path_of_a_video_that_cannot_be_is_refused() {
+        let archive = full().await.export(Contacts::Included);
+        for path in ["a/b.mp4", "1/GOPR0001.mp4", "in.mp4"] {
+            let good = with_identity(&archive, "path", json!(path));
+            assert!(check(&good, &english()).is_ok(), "{path}");
+        }
+        for path in [
+            "/etc/passwd",
+            "content://media/external/video/1",
+            "../secret.mp4",
+            "a/../../b.mp4",
+            "C:\\Users\\x.mp4",
+            "",
+        ] {
+            let bad = with_identity(&archive, "path", json!(path));
+            assert!(check(&bad, &english()).is_err(), "{path}");
+        }
+    }
+
     fn folder(data: &Path, archive: &LocalArchive) -> PathBuf {
         data.join(layout::archive_folder(&archive.id))
     }

@@ -222,6 +222,7 @@ pub fn check(archive: &[u8], language: &Language) -> Result<Staged, AppError> {
     db::migrate(&mut staging, MIGRATIONS)?;
     archive_assets::stage(&staging, &files, labels)?;
     identities(&staging, labels)?;
+    video_paths_relative(&staging, labels)?;
     replays(&mut staging, language)?;
     Ok(Staged {
         db: staging,
@@ -250,6 +251,39 @@ fn identities(staging: &Connection, labels: &Labels) -> Result<(), AppError> {
             format!("{n} files of video with a size or a digest that cannot be"),
         )),
     }
+}
+
+/// The paths of the files of video of the file are the ones the app writes:
+/// relative, with plain components only. Not absolute, not `content://`, not
+/// with `..`: after the import a removal would offer to delete any file.
+fn video_paths_relative(staging: &Connection, labels: &Labels) -> Result<(), AppError> {
+    let mut statement = staging
+        .prepare("SELECT path FROM match_video_files")
+        .map_err(sqlite)?;
+    let paths = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(sqlite)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sqlite)?;
+    let impossible = paths.iter().filter(|path| !plain_relative(path)).count();
+    match impossible {
+        0 => Ok(()),
+        n => Err(invalid(
+            labels,
+            format!("{n} files of video with a path that cannot be"),
+        )),
+    }
+}
+
+/// A relative path made only of normal components, `/` or `\\` apart.
+fn plain_relative(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains("://")
+        && !path.contains('\\')
+        && !Path::new(path).has_root()
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
 }
 
 /// The version of the schema of the rows, when this app reads them.
