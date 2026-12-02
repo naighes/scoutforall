@@ -5,8 +5,10 @@
 //! read cut short, which starts again from the first byte. One thread, one
 //! file at a time. It waits (`pause`) while something else needs the disk
 //! (a recording, a copy, a video playing) and ends with the job: dropping
-//! it stops the read at the next block and waits for the thread, so that
-//! nothing is written in the archive that follows.
+//! it stops the read at the next block, without waiting for the thread (a
+//! share of the network gone would freeze the window). The thread has the
+//! core of its own archive (each archive opens its own), so what it may
+//! still save goes there, never in the archive that follows.
 
 use scout4all_core::video_copy::CopyError;
 use scout4all_mobile::Scout4All;
@@ -17,7 +19,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
-    thread::{self, JoinHandle},
+    thread,
     time::Duration,
 };
 
@@ -43,7 +45,6 @@ impl Flags {
 pub struct IdentityJob {
     flags: Arc<Flags>,
     kick: Option<Sender<()>>,
-    thread: Option<JoinHandle<()>>,
 }
 
 impl IdentityJob {
@@ -59,17 +60,19 @@ impl IdentityJob {
             ..Flags::default()
         });
         let (kick, asked) = channel();
-        let thread = {
+        let spawned = {
             let flags = flags.clone();
             thread::Builder::new()
                 .name("identity".into())
                 .spawn(move || run(&core, &flags, &asked))
-                .ok()
         };
+        // without a thread the videos only stay without identity
+        if let Err(e) = spawned {
+            eprintln!("identity of the videos: {e}");
+        }
         let job = IdentityJob {
             flags,
             kick: Some(kick),
-            thread,
         };
         job.kick();
         job
@@ -99,11 +102,9 @@ impl IdentityJob {
 impl Drop for IdentityJob {
     fn drop(&mut self) {
         self.flags.stop.store(true, Ordering::Relaxed);
-        // the channel closed: a job waiting for a kick ends
+        // the channel closed: a job waiting for a kick ends; the thread
+        // left to end by itself
         self.kick = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }
 
@@ -243,6 +244,27 @@ mod tests {
         };
         assert!(until(|| !pending(&next.path)), "b.mp4 never read");
         drop(job);
+    }
+
+    /// Dropping the job (closing the app, another archive) doesn't wait for
+    /// a thread stuck on the disk (a share of the network gone): here it
+    /// waits for the database, locked by someone else, to save.
+    #[test]
+    fn dropping_the_job_does_not_wait_for_a_thread_stuck() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _folder) = with_files(&dir, &[("a.mp4", b"abc")]);
+        let locker =
+            scout4all_core::db::open(&dir.path().join(scout4all_core::storage::layout::DATABASE))
+                .unwrap();
+        locker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let job = IdentityJob::start(core.clone());
+        // the file read, the job waits to save it
+        thread::sleep(Duration::from_millis(500));
+        let start = Instant::now();
+        drop(job);
+        let waited = start.elapsed();
+        locker.execute_batch("ROLLBACK").unwrap();
+        assert!(waited < Duration::from_secs(1), "{waited:?}");
     }
 
     #[test]
