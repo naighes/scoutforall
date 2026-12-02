@@ -467,6 +467,11 @@ mod tests {
             "../secret.mp4",
             "a/../../b.mp4",
             "C:\\Users\\x.mp4",
+            // a drive of Windows, refused on every system as it is there
+            "C:x.mp4",
+            "a/b:c.mp4",
+            "./a.mp4",
+            "a//b.mp4",
             "",
         ] {
             let bad = with_identity(&archive, "path", json!(path));

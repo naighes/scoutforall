@@ -275,15 +275,12 @@ fn video_paths_relative(staging: &Connection, labels: &Labels) -> Result<(), App
     }
 }
 
-/// A relative path made only of normal components, `/` or `\\` apart.
+/// A relative path made only of plain names joined by `/`, the same on
+/// every system: no `\\`, no `:` (`C:x.mp4` is a drive of Windows), no
+/// empty part, no `.` nor `..`.
 fn plain_relative(path: &str) -> bool {
-    !path.is_empty()
-        && !path.contains("://")
-        && !path.contains('\\')
-        && !Path::new(path).has_root()
-        && Path::new(path)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
+    path.split('/')
+        .all(|part| !matches!(part, "" | "." | "..") && !part.contains(['\\', ':']))
 }
 
 /// The version of the schema of the rows, when this app reads them.
@@ -552,7 +549,7 @@ fn portable_path(folder: &Path, stored: &str, name: Option<&str>) -> String {
         (Some(inside), _) => inside
             .components()
             .map(Component::as_os_str)
-            .map(|part| part.to_string_lossy())
+            .map(|part| path_part(&part.to_string_lossy()))
             .collect::<Vec<_>>()
             .join("/"),
         (None, Some(name)) => path_part(name),
@@ -560,11 +557,11 @@ fn portable_path(folder: &Path, stored: &str, name: Option<&str>) -> String {
     }
 }
 
-/// A name as the last part of a path the import takes (`plain_relative`):
-/// no separator, never empty nor a step out. The name kept by the row,
-/// the one the file is found again by, stays as it was.
+/// A name as a part of a path the import takes (`plain_relative`): no
+/// separator nor `:`, never empty nor a step out. The name kept by the
+/// row, the one the file is found again by, stays as it was.
 fn path_part(name: &str) -> String {
-    let part = name.replace(['/', '\\'], "_");
+    let part = name.replace(['/', '\\', ':'], "_");
     match part.as_str() {
         "" | "." | ".." => "video.mp4".to_string(),
         _ => part,

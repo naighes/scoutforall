@@ -389,7 +389,7 @@ mod tests {
     fn a_document_of_any_name_does_not_stop_the_export() {
         let dir = tempfile::tempdir().unwrap();
         let (app, team, m) = imported(&dir);
-        let documents = ["a\\b.mp4", "", "..", "c/d.mp4"]
+        let documents = ["a\\b.mp4", "", "..", "c/d.mp4", "C:clip.mp4"]
             .iter()
             .enumerate()
             .map(|(i, name)| NewVideoFile {
@@ -427,6 +427,8 @@ mod tests {
             [
                 ("1/video.mp4".to_string(), "".to_string()),
                 ("2/video.mp4".to_string(), "..".to_string()),
+                // a drive of Windows, read on any system
+                ("C_clip.mp4".to_string(), "C:clip.mp4".to_string()),
                 ("a_b.mp4".to_string(), "a\\b.mp4".to_string()),
                 ("c_d.mp4".to_string(), "c/d.mp4".to_string()),
             ]
