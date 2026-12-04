@@ -107,8 +107,8 @@ jobs:
         with:
           persist-credentials: false
       - name: check the values of the build
-        # ours only: a fork may build without a server
-        if: github.repository == 'naighes/scoutforall'
+        # ours only, under both names while the repo moves to the org: a fork may build without a server
+        if: github.repository == 'naighes/scoutforall' || github.repository == 'scoutforall/scoutforall'
         shell: bash
         run: bash .github/scripts/check-build-values.sh
         env:
