@@ -34,7 +34,7 @@ It runs on **Windows, macOS and Linux**, and on **Android** from [Google Play](h
 
 ## download
 
-Get the latest version for your system from the [website](https://scout4all.com/#download) or from the [releases](https://github.com/naighes/scoutforall/releases/latest).  
+Get the latest version for your system from the [website](https://scout4all.com/#download) or from the [releases](https://github.com/scoutforall/scoutforall/releases/latest).  
 Coming from the old terminal version? Nothing to do: at its next start it offers to update and installs the desktop app in its place, with all your teams and matches.
 
 ## data folder

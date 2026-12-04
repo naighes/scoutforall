@@ -7,8 +7,8 @@ resolver = "3"
 version = "1.6.0"
 edition = "2024"
 authors = ["Nicola @naighes Baldi <nic.baldi@gmail.com>"]
-homepage = "https://github.com/naighes/scoutforall"
-repository = "https://github.com/naighes/scoutforall"
+homepage = "https://github.com/scoutforall/scoutforall"
+repository = "https://github.com/scoutforall/scoutforall"
 license = "AGPL-3.0-only"
 rust-version = "1.99"
 

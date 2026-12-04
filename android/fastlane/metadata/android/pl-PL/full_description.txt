@@ -20,4 +20,4 @@ TWOJE DANE
 GOTOWE W DWIE MINUTY
 Samouczek prowadzi przez kilka akcji z przykładową drużyną, reprezentacją Włoch kobiet: uczysz się, robiąc.
 
-Po polsku, angielsku, włosku, portugalsku i japońsku. Bezpłatna, bez reklam, open source (AGPL-3.0): https://github.com/naighes/scoutforall
+Po polsku, angielsku, włosku, portugalsku i japońsku. Bezpłatna, bez reklam, open source (AGPL-3.0): https://github.com/scoutforall/scoutforall

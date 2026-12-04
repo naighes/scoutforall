@@ -20,4 +20,4 @@ YOUR DATA, YOUR WAY
 START IN TWO MINUTES
 A guided tutorial scouts a few rallies with an example team, the Italian women's national team: you learn by doing.
 
-In English, Italian, Portuguese, Polish and Japanese. Free, no ads, open source (AGPL-3.0): https://github.com/naighes/scoutforall
+In English, Italian, Portuguese, Polish and Japanese. Free, no ads, open source (AGPL-3.0): https://github.com/scoutforall/scoutforall

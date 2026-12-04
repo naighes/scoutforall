@@ -2,7 +2,7 @@
   "title": "scout4all | scout e estatísticas de vôlei",
   "description": "Um app desktop livre e de código aberto para scout de vôlei: registro rápido dos eventos, pensado para o teclado, com estatísticas e análise durante e depois da partida. Para Windows, macOS e Linux.",
   "base_url": "https://scout4all.com/",
-  "github_url": "https://github.com/naighes/scoutforall",
+  "github_url": "https://github.com/scoutforall/scoutforall",
   "github_image": "/content-images/github-mark-white.svg",
   "theme_color": "#18181b",
   "nav": [
@@ -22,7 +22,7 @@
   "social_links": [
     {
       "title": "GitHub",
-      "link": "https://github.com/naighes/scoutforall"
+      "link": "https://github.com/scoutforall/scoutforall"
     }
   ],
   "labels": {

@@ -20,4 +20,4 @@ SEUS DADOS
 PRONTO EM DOIS MINUTOS
 Um tutorial guiado faz o scout de alguns ralis com um time de exemplo, a seleção feminina italiana: aprende-se fazendo.
 
-Em português, inglês, italiano, polonês e japonês. Grátis, sem anúncios, código aberto (AGPL-3.0): https://github.com/naighes/scoutforall
+Em português, inglês, italiano, polonês e japonês. Grátis, sem anúncios, código aberto (AGPL-3.0): https://github.com/scoutforall/scoutforall

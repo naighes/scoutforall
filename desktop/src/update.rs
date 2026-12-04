@@ -205,7 +205,7 @@ mod release_tests {
         tempfile::TempDir,
     };
 
-    const THEIRS: &str = "https://github.com/naighes/scoutforall";
+    const THEIRS: &str = "https://github.com/scoutforall/scoutforall";
 
     const NEW_VERSION: &str = "9.9.9";
 

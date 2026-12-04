@@ -20,4 +20,4 @@ I TUOI DATI
 PRONTI IN DUE MINUTI
 Un tutorial guidato fa lo scouting di qualche azione con una squadra di esempio, la nazionale italiana femminile: si impara facendo.
 
-In italiano, inglese, portoghese, polacco e giapponese. Gratuita, senza pubblicità, open source (AGPL-3.0): https://github.com/naighes/scoutforall
+In italiano, inglese, portoghese, polacco e giapponese. Gratuita, senza pubblicità, open source (AGPL-3.0): https://github.com/scoutforall/scoutforall

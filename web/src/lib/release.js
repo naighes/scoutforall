@@ -2,7 +2,7 @@
 // workflow redeploys the site once a release is published, so the version and
 // the sizes shown never fall behind the files the download links point to.
 
-const REPO = 'naighes/scoutforall'
+const REPO = 'scoutforall/scoutforall'
 
 export const releasesUrl = `https://github.com/${REPO}/releases/latest`
 
