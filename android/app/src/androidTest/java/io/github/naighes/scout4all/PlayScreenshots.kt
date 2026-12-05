@@ -2,6 +2,7 @@ package io.github.naighes.scout4all
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -10,9 +11,9 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -131,13 +132,15 @@ class PlayScreenshots {
     }
 
     /** The only node of `matcher`, once there and enabled; brought into view
-     * first with `scroll` (a tab out of the row). */
+     * first with `scroll` (a tab out of the row). Clicked by its action, not
+     * by a touch on the screen: what is drawn over it (the + of the home, on
+     * a button scrolled to the bottom) can't take the click. */
     private fun touch(matcher: SemanticsMatcher, scroll: Boolean = false) {
         val touchable = matcher and isEnabled()
         waitFor(touchable)
         val node = rule.onNode(touchable)
         if (scroll) node.performScrollTo()
-        node.performClick()
+        node.performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
     }
 

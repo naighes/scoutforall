@@ -277,9 +277,10 @@ def site_video_data(phone, app, args, lang, work):
         fail(f"{args.video_match}: {len(files)} video files, one expected")
     video = Path(files[0][1])
     phone.push_into_app(video, SITE_VIDEO, video.name)
-    uri = f"file://{phone.files_dir()}/{SITE_VIDEO.removeprefix('files/')}/{video.name}"
+    # a path of the app, as the app keeps it (a content:// or a path, no file://)
+    path = f"{phone.files_dir()}/{SITE_VIDEO.removeprefix('files/')}/{video.name}"
     with sqlite3.connect(data / desktop.DATABASE) as db:
-        db.execute("UPDATE match_video_files SET path = ? WHERE match_id = ?", (uri, match))
+        db.execute("UPDATE match_video_files SET path = ? WHERE match_id = ?", (path, match))
         only_match(db, match)
     opponent = desktop.query(data, "SELECT coalesce(t.name, m.team_b_name) FROM matches m"
                              " LEFT JOIN teams t ON t.id = m.team_b WHERE m.id = ?", match)[0][0]
